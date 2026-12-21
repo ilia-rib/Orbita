@@ -1,0 +1,400 @@
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+
+  function esc(v) { return OB.esc(v); }
+  function cleanKey(k) { return String(k).replace(/[^a-zA-Z0-9_]/g, '_'); }
+
+  function renderFieldControl(field, value, opts = {}) {
+    const key = cleanKey(field.key);
+    const v = value;
+    const common = `data-fkey="${key}" data-ftype="${esc(field.type)}"${field.builtin ? ` data-builtin="${esc(field.key)}"` : ' data-custom="1"'}`;
+    const small = opts.small ? ' input-sm' : '';
+    if (field.type === 'computed') {
+      return `<div class="auto-time-box">${v != null ? `<b>${OB.fmtMinutes(v)}</b> — автоматически от назначения до завершения` : 'Рассчитывается автоматически после завершения задачи'}</div>`;
+    }
+    if (field.type === 'status') {
+      const pid = opts.projectId || opts.task?.project_id;
+      return `<select class="select${small}" ${common}>${OB.statusOptions(pid, v)}</select>`;
+    }
+    if (field.type === 'priority') {
+      return `<select class="select${small}" ${common}>${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), v || 'normal')}</select>`;
+    }
+    if (field.type === 'user') {
+      return `<select class="select${small}" ${common}>${OB.userOptions(v, 'Не назначен')}</select>`;
+    }
+    if (field.type === 'date') {
+      return `<input type="date" class="input${small}" ${common} value="${esc(v || '')}">`;
+    }
+    if (field.type === 'number') {
+      if (field.builtin && field.unit === 'hours') {
+        return `<div class="input-group"><input type="number" min="0" step="0.25" class="input${small}" ${common} value="${v ? OB.minsToHours(v) : (v === 0 ? '0' : '')}" placeholder="0"><span class="addon">ч</span></div>`;
+      }
+      return `<input type="number" step="any" class="input${small}" ${common} value="${v === null || v === undefined ? '' : esc(v)}" placeholder="Число">`;
+    }
+    if (field.type === 'checkbox') {
+      return `<label class="checkbox"><input type="checkbox" ${common} ${v ? 'checked' : ''}><span>${esc(opts.checkLabel || 'Да')}</span></label>`;
+    }
+    if (field.type === 'textarea') {
+      return `<textarea class="textarea${small}" ${common} rows="${opts.rows || 5}" placeholder="Введите текст…">${esc(v || '')}</textarea>`;
+    }
+    if (field.type === 'select') {
+      const options = (field.options || []).map(o => ({ value: o.value, label: o.label }));
+      return `<select class="select${small}" ${common}>${OB.optionsHTML(options, v, 'Не выбрано')}</select>`;
+    }
+    if (field.type === 'multiselect') {
+      const arr = Array.isArray(v) ? v.map(String) : [];
+      const optsHtml = (field.options || []).map(o => `<label class="checkbox"><input type="checkbox" data-ms="${key}" value="${esc(o.value)}" ${arr.includes(String(o.value)) ? 'checked' : ''}><span>${esc(o.label)}</span></label>`).join('');
+      return `<div class="chips-row" data-msgroup="${key}">${optsHtml || '<span class="muted small">Варианты не заданы</span>'}</div>`;
+    }
+    if (field.type === 'tags') {
+      return `<input type="text" class="input${small}" ${common} value="${esc((Array.isArray(v) ? v : []).join(', '))}" placeholder="через запятую: срочно, клиент">`;
+    }
+    if (field.type === 'url') {
+      return `<input type="url" class="input${small}" ${common} value="${esc(v || '')}" placeholder="https://…">`;
+    }
+    return `<input type="text" class="input${small}" ${common} value="${esc(v === null || v === undefined ? '' : v)}" placeholder="${esc(opts.placeholder || '')}">`;
+  }
+  OB.renderFieldControl = renderFieldControl;
+
+  function readControl(root, field) {
+    const key = cleanKey(field.key);
+    if (field.type === 'computed') return undefined;
+    if (field.type === 'multiselect') {
+      return Array.from(root.querySelectorAll(`input[data-ms="${key}"]:checked`)).map(el => el.value);
+    }
+    const el = root.querySelector(`[data-fkey="${key}"]`);
+    if (!el) return undefined;
+    if (field.type === 'checkbox') return !!el.checked;
+    const raw = el.value;
+    if (field.type === 'number') {
+      if (field.builtin && field.unit === 'hours') return OB.hoursToMins(raw);
+      if (raw === '' || raw === null) return null;
+      return Number(raw);
+    }
+    if (field.type === 'user' || field.type === 'status') return raw ? Number(raw) : null;
+    if (field.type === 'tags') return raw.split(',').map(x => x.trim()).filter(Boolean);
+    if (field.type === 'date') return raw || null;
+    return raw;
+  }
+  OB.readFieldControl = readControl;
+
+  function taskValue(task, field) {
+    if (field.builtin) {
+      if (field.key === 'status') return task.status_id;
+      if (field.key === 'assignee') return task.assignee_id;
+      if (field.key === 'estimate_minutes') return task.estimate_minutes || 0;
+      if (field.key === 'spent_minutes') return task.spent_minutes || 0;
+      if (field.key === 'auto_elapsed') return task.auto_elapsed_minutes;
+      if (field.key === 'tags') return task.tags || [];
+      return task[field.key];
+    }
+    const v = (task.custom || {})[field.key];
+    if (v !== undefined) return v;
+    if (field.default_value !== null && field.default_value !== undefined && field.default_value !== '') {
+      if (field.type === 'number') { const n = Number(field.default_value); return Number.isFinite(n) ? n : null; }
+      if (field.type === 'checkbox') return field.default_value === 'true' || field.default_value === '1';
+      if (field.type === 'multiselect' || field.type === 'tags') { try { const a = JSON.parse(field.default_value); return Array.isArray(a) ? a : String(field.default_value).split(',').map(x => x.trim()).filter(Boolean); } catch { return String(field.default_value).split(',').map(x => x.trim()).filter(Boolean); } }
+      return field.default_value;
+    }
+    if (field.type === 'multiselect' || field.type === 'tags') return [];
+    if (field.type === 'checkbox') return false;
+    return '';
+  }
+  OB.taskValue = taskValue;
+
+  function metaField(field, task, left = false) {
+    const control = renderFieldControl(field, taskValue(task, field), { task, projectId: task.project_id, small: true });
+    return `<div class="field"><label>${esc(field.label)}${field.is_required && !['title', 'status'].includes(field.key) ? ' <span class="req">*</span>' : ''}</label>${control}</div>`;
+  }
+
+  function makeTaskLayout(state, task) {
+    const fields = OB.projectFields(task.project_id).filter(f => f.visible);
+    const left = [], right = [];
+    for (const f of fields) {
+      if (!f.builtin) { left.push(f); continue; }
+      if (['title', 'description', 'tags'].includes(f.key)) { left.push(f); continue; }
+      right.push(f);
+    }
+    return { fields, left, right };
+  }
+
+  function safeValue(key, v) {
+    if (key === 'assignee_id' || key === 'status_id') return v === '' || v == null ? null : Number(v);
+    return v;
+  }
+
+  OB.taskToICS = function (task, opts = {}) {
+    const status = OB.status(task.status_id); const project = OB.project(task.project_id);
+    const title = `${task.key}: ${task.title}`;
+    const descParts = [];
+    if (project) descParts.push(`Проект: ${project.name}`);
+    if (status) descParts.push(`Статус: ${status.name}`);
+    if (task.description) descParts.push(task.description);
+    if (task.assignee_id && OB.user(task.assignee_id)) descParts.push(`Исполнитель: ${OB.user(task.assignee_id).display_name}`);
+    if (opts.url) descParts.push(`Открыть в Орбите: ${opts.url}`);
+    return OB.makeICS([{ uid: `orbita-task-${task.id}@local`, title, description: descParts.join('\n'), date: task.due_date || task.start_date || OB.today(), allDay: true, alarm: true }], { calName: 'Орбита — задачи' });
+  };
+  OB.eventToICS = function (event) { return OB.makeICS([{ uid: `orbita-event-${event.id}@local`, title: event.title, description: event.description || '', location: event.location || '', date: event.start_at, end: event.end_at, allDay: false, alarm: false }], { calName: 'Орбита — события' }); };
+  OB.downloadTaskICS = function (task) {
+    if (OB.native && OB.native.available) {
+      OB.native.addWithPicker('task', task).then(cal => OB.success(`Задача добавлена в календарь «${cal.displayName}»`)).catch(e => OB.error(e));
+      return;
+    }
+    OB.download(`${task.key}.ics`, OB.taskToICS(task), 'text/calendar;charset=utf-8'); OB.success('Файл календаря сохранён. Откройте его, чтобы добавить задачу в календарь.');
+  };
+
+  OB.openTask = function (taskId, opts = {}) {
+    if (!taskId) return openCreateTask(opts);
+    openTaskDrawer(Number(taskId), opts);
+  };
+
+  function openTaskDrawer(taskId, opts = {}) {
+    const firstTask = OB.task(taskId);
+    if (!firstTask) { OB.toast('Задача не найдена — возможно, она была удалена', 'error'); return; }
+    OB.refresh().then(() => { if (!OB.modalStack.length || OB.modalStack[OB.modalStack.length - 1].kind === 'task') { /* re-read below */ } }).catch(() => {});
+    let activeTab = opts.tab || 'details';
+    let dirty = false;
+    let closingAfterSave = false;
+    const ref = OB.openModal({
+      drawer: true, raw: true, title: 'Задача', onClose: () => { opts.onChanged && opts.onChanged(); OB.rerender && OB.rerender(); },
+    });
+    ref.kind = 'task';
+    if (OB.modalStack.length) OB.modalStack[OB.modalStack.length - 1].kind = 'task';
+
+    function getTask() { return OB.task(taskId) || firstTask; }
+    function closeDrawer() {
+      if (dirty && !closingAfterSave) {
+        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; ref.close(); } });
+      } else ref.close();
+    }
+
+    function render() {
+      const task = getTask();
+      if (!document.body.contains(ref.el)) return;
+      ref.dialog.innerHTML = buildDrawerHTML(task, activeTab);
+      bind();
+    }
+
+    function buildDrawerHTML(task, tab) {
+      const project = OB.project(task.project_id); const status = OB.status(task.status_id);
+      const comments = OB.state.comments.filter(c => c.task_id === task.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
+      const history = OB.state.history.filter(h => h.task_id === task.id);
+      const typeField = OB.projectFields(task.project_id).find(f => f.builtin && f.key === 'type');
+      const typeOpt = typeField ? (typeField.options || []).find(o => o.value === task.type) : null;
+      const { left, right } = makeTaskLayout(OB.state, task);
+      const canDelete = OB.isAdmin() || OB.canManage(task.project_id) || (OB.me() && task.reporter_id === OB.me().id);
+      let body = '';
+      if (tab === 'details') {
+        const leftHtml = left.map(f => {
+          if (f.builtin && f.key === 'title') return '';
+          if (f.builtin && f.key === 'description') return `<div class="detail-section"><h4>${esc(f.label)}</h4>${renderFieldControl(f, task.description || '', { task, projectId: task.project_id, rows: 7 })}</div>`;
+          if (f.builtin && f.key === 'tags') return `<div class="detail-section"><h4>${esc(f.label)}</h4>${renderFieldControl(f, task.tags || [], { task, projectId: task.project_id })}</div>`;
+          return `<div class="field">${f.is_required ? '<span class="req">*</span>' : ''}<label>${esc(f.label)}</label>${renderFieldControl(f, taskValue(task, f), { task, projectId: task.project_id, rows: 3 })}${f.description ? `<span class="hint">${esc(f.description)}</span>` : ''}</div>`;
+        }).join('');
+        const customGrid = left.filter(f => !f.builtin).length ? `<div class="detail-section"><div class="detail-fields-grid">${left.filter(f => !f.builtin).map(f => `<div class="field"><label>${esc(f.label)}${f.is_required ? ' <span class="req">*</span>' : ''}</label>${renderFieldControl(f, taskValue(task, f), { task, projectId: task.project_id, rows: 2 })}${f.description ? `<span class="hint">${esc(f.description)}</span>` : ''}</div>`).join('')}</div></div>` : '';
+        const mainFields = left.filter(f => f.builtin && ['description', 'tags'].includes(f.key)).map(f => f.key === 'description'
+          ? `<div class="detail-section"><h4>${esc(f.label)}</h4>${renderFieldControl(f, task.description || '', { task, projectId: task.project_id, rows: 7 })}</div>`
+          : `<div class="detail-section"><h4>${esc(f.label)}</h4>${renderFieldControl(f, task.tags || [], { task, projectId: task.project_id })}</div>`).join('');
+        const rightHtml = right.map(f => metaField(f, task)).join('');
+        body = `<div class="drawer-body"><div class="drawer-layout">
+          <div class="detail-section" data-role="left-fields">
+            ${mainFields}
+            <div class="detail-section"><div class="detail-fields-grid">${left.filter(f => !f.builtin).map(f => `<div class="field"><label>${esc(f.label)}${f.is_required ? ' <span class="req">*</span>' : ''}</label>${renderFieldControl(f, taskValue(task, f), { task, projectId: task.project_id, rows: 2 })}${f.description ? `<span class="hint">${esc(f.description)}</span>` : ''}</div>`).join('')}</div></div>
+            ${!left.some(f => !f.builtin) ? `<div class="detail-section"><div class="alert alert-info">${OB.icon('sliders', 17)}<div>В проекте пока нет дополнительных полей.${OB.canManage(task.project_id) ? ' Добавьте их в <button class="link-btn" data-open-project-settings>настройках проекта</button> — как в YouTrack.' : ' Администратор или руководитель проекта может настроить их в параметрах проекта.'}</div></div></div>` : ''}
+            ${!left.some(f => f.builtin && f.key === 'description') ? '' : ''}
+          </div>
+          <div class="detail-meta" data-role="meta-fields">${rightHtml || '<div class="muted small" style="padding:10px 0">Нет настроенных полей.</div>'}</div>
+        </div></div>`;
+      } else if (tab === 'comments') {
+        const list = comments.map(c => {
+          const u = OB.user(c.user_id);
+          const canDel = OB.isAdmin() || (OB.me() && c.user_id === OB.me().id);
+          return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${esc(c.body)}</div></div></div>`;
+        }).join('');
+        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div><div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div></div></div>`;
+      } else {
+        const items = history.map(h => {
+          const u = OB.user(h.user_id); const label = OB.labelsForHistory(h.field, task, task.project_id);
+          let text;
+          if (h.field === 'created') text = `создал(а) задачу ${esc(h.new_value || '')}`;
+          else if (h.field === 'comment') text = `оставил(а) комментарий: «${esc(h.new_value || '')}»`;
+          else if (h.field === 'status_category') text = `изменил(а) категорию статуса`;
+          else if (h.field === 'assignee_id' || h.field === 'status_id' || h.field === 'priority') text = `${esc(label)}: <b>${esc(OB.formatHistoryValue(h.field, h.old_value, task.project_id))}</b> → <b>${esc(OB.formatHistoryValue(h.field, h.new_value, task.project_id))}</b>`;
+          else text = `${esc(label)}: <b>${esc(OB.formatHistoryValue(h.field, h.old_value, task.project_id))}</b> → <b>${esc(OB.formatHistoryValue(h.field, h.new_value, task.project_id))}</b>`;
+          return `<div class="history-item"><div class="ic">${OB.icon(h.field === 'comment' ? 'message' : h.field === 'created' ? 'sparkles' : 'history', 13)}</div><div class="grow"><div class="txt"><b>${esc(u ? u.display_name : 'Система')}</b> ${text}</div><div class="when">${OB.fmtDateTime(h.created_at)}</div></div></div>`;
+        }).join('');
+        body = `<div class="drawer-body"><div class="section-title mb-8">История изменений</div>${items || '<div class="empty-state"><p>История появится после первого изменения задачи.</p></div>'}</div>`;
+      }
+      const tabBtn = (id, label, ic, badge) => `<button class="drawer-tab ${tab === id ? 'active' : ''}" data-tab="${id}">${OB.icon(ic, 15)} ${label}${badge !== undefined ? ` <span class="pill-count">${badge}</span>` : ''}</button>`;
+      return `<div class="drawer-head">
+        <div class="grow"><div class="keys"><span class="task-key">${esc(task.key)}</span>${project ? `<span class="muted small">${esc(project.name)}</span>` : ''}${typeOpt ? `<span class="badge badge-outline">${esc(typeOpt.label)}</span>` : ''}</div>
+          <textarea class="title-input" data-role="title" rows="1" ${canEdit(task) ? '' : 'disabled'}>${esc(task.title)}</textarea>
+          <div class="meta-list" style="margin-top:4px">${status ? OB.statusChip(status) : ''}${OB.priorityHTML(task.priority)}${task.due_date ? `<span class="${OB.isOverdue(task) ? 'overdue-text' : ''}">${OB.icon('calendar', 13)} ${OB.fmtDate(task.due_date, { year: true })}</span>` : ''}${task.assignee_id && OB.user(task.assignee_id) ? `<span>${OB.avatar(OB.user(task.assignee_id), 'sm')} ${esc(OB.user(task.assignee_id).display_name)}</span>` : ''}</div>
+        </div>
+        <button class="icon-btn" data-role="close-drawer" aria-label="Закрыть">${OB.icon('x', 20)}</button>
+      </div>
+      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('history', 'История', 'history')}</div>
+      ${body}
+      <div class="drawer-foot">
+        <div class="left row">${canDelete ? `<button class="btn btn-sm btn-danger-soft" data-role="delete-task">${OB.icon('trash', 14)} Удалить</button>` : ''}<span class="muted small" data-role="saved-hint">Изменено ${OB.timeAgo(task.updated_at)}</span></div>
+        <button class="btn btn-sm" data-role="ics-task" title="Сохранить встречу/срок в файл календаря">${OB.icon('calendar', 14)} В календарь</button>
+        <button class="btn btn-primary" data-role="save-task">${OB.icon('save', 15)} Сохранить</button>
+      </div>`;
+    }
+
+    function canEdit(task) { return OB.mode !== 'offline' || true; }
+
+    function markDirty() { dirty = true; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
+
+    function bind() {
+      const el = ref.dialog;
+      const task = getTask();
+      const titleEl = el.querySelector('[data-role="title"]');
+      if (titleEl) {
+        const autosize = () => { titleEl.style.height = 'auto'; titleEl.style.height = Math.max(29, titleEl.scrollHeight) + 'px'; };
+        autosize(); titleEl.addEventListener('input', () => { autosize(); markDirty(); });
+        titleEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } });
+      }
+      el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; dirty = false; render(); });
+      el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
+      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
+      el.querySelector('[data-role="save-task"]')?.addEventListener('click', save);
+      el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
+      el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
+      el.querySelector('[data-open-project-settings]')?.addEventListener('click', () => { OB.rerender && OB.rerender(); dirty = false; ref.close(); location.hash = '#/projects?settings=' + task.project_id; });
+      el.querySelector('[data-role="add-comment"]')?.addEventListener('click', addComment);
+      el.querySelector('[data-role="comment-input"]')?.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') addComment(); });
+      el.querySelectorAll('[data-delete-comment]').forEach(btn => btn.onclick = async () => {
+        const ok = await OB.confirm({ title: 'Удалить комментарий?', text: 'Это действие нельзя отменить.', confirmText: 'Удалить' });
+        if (!ok) return;
+        try { await OB.api('DELETE', '/api/comments/' + btn.dataset.deleteComment); await OB.refresh(); render(); OB.rerender && OB.rerender(); } catch (e) { OB.error(e); }
+      });
+    }
+
+    async function save() {
+      const el = ref.dialog; const task = getTask();
+      const fields = OB.projectFields(task.project_id);
+      const patch = {};
+      const titleEl = el.querySelector('[data-role="title"]');
+      if (titleEl && titleEl.value.trim() !== task.title && titleEl.value.trim()) patch.title = titleEl.value.trim();
+      const customChanges = {};
+      for (const f of fields) {
+        if (!f.visible || f.type === 'computed') continue;
+        if (f.builtin && f.key === 'title') continue;
+        const read = readControl(el, f);
+        if (read === undefined) continue;
+        if (f.builtin) {
+          const keyMap = { description: 'description', status: 'status_id', assignee: 'assignee_id', priority: 'priority', type: 'type', start_date: 'start_date', due_date: 'due_date', planned_date: 'planned_date', actual_date: 'actual_date', estimate_minutes: 'estimate_minutes', spent_minutes: 'spent_minutes', tags: 'tags' };
+          const serverKey = keyMap[f.key] || f.key;
+          const old = taskValue(task, f);
+          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) patch[serverKey] = serverKey === 'tags' ? (read || []) : read;
+        } else {
+          const old = taskValue(task, f);
+          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) customChanges[f.key] = read;
+        }
+      }
+      if (Object.keys(customChanges).length) patch.custom = customChanges;
+      if (!Object.keys(patch).length) { dirty = false; OB.toast('Изменений нет'); return; }
+      const btn = el.querySelector('[data-role="save-task"]'); if (btn) { btn.disabled = true; btn.innerHTML = 'Сохраняем…'; }
+      try {
+        await OB.api('PATCH', '/api/tasks/' + task.id, patch);
+        await OB.refresh(); dirty = false; render(); OB.success('Задача сохранена'); OB.rerender && OB.rerender();
+      } catch (e) { OB.error(e); if (btn) { btn.disabled = false; btn.innerHTML = OB.icon('save', 15) + ' Сохранить'; } }
+    }
+
+    async function addComment() {
+      const ta = ref.dialog.querySelector('[data-role="comment-input"]'); if (!ta) return;
+      const body = ta.value.trim(); if (!body) { ta.focus(); return; }
+      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
+      catch (e) { OB.error(e); }
+    }
+
+    async function deleteTask() {
+      const task = getTask();
+      const ok = await OB.confirm({ title: 'Удалить задачу?', html: `Задача <b>${esc(task.key)} — ${esc(task.title)}</b> будет удалена вместе с комментариями и историей. Это действие нельзя отменить.`, confirmText: 'Удалить задачу' });
+      if (!ok) return;
+      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
+      catch (e) { OB.error(e); }
+    }
+
+    render();
+  }
+
+  function openCreateTask(opts = {}) {
+    const projects = OB.state.projects.filter(p => !p.archived);
+    if (!projects.length) { OB.toast('Сначала создайте проект', 'error'); return; }
+    let projectId = opts.projectId && projects.some(p => p.id === Number(opts.projectId)) ? Number(opts.projectId) : projects[0].id;
+    const ref = OB.openModal({
+      title: 'Новая задача', sub: 'Задача появится в выбранном проекте', size: 'lg',
+      body: `<form data-form="create-task" autocomplete="off">
+        <div class="form-grid">
+          <div class="field span-3"><label>Проект <span class="req">*</span></label><select class="select" name="project_id">${OB.optionsHTML(projects.map(p => ({ value: p.id, label: `${p.key} · ${p.name}` })), projectId)}</select></div>
+          <div class="field span-3"><label>Название задачи <span class="req">*</span></label><input class="input" name="title" maxlength="300" placeholder="Что нужно сделать?" required autofocus></div>
+          <div class="field span-3"><label>Описание</label><textarea class="textarea" name="description" rows="3" placeholder="Детали, контекст, критерии готовности…"></textarea></div>
+          <div class="field"><label>Статус</label><select class="select" name="status_id" data-role="status-select"></select></div>
+          <div class="field"><label>Исполнитель</label><select class="select" name="assignee_id">${OB.userOptions(null, 'Не назначен')}</select></div>
+          <div class="field"><label>Приоритет</label><select class="select" name="priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), 'normal')}</select></div>
+          <div class="field"><label>Срок выполнения</label><input type="date" class="input" name="due_date" value="${esc(opts.dueDate || '')}"></div>
+          <div class="field"><label>Планируемое начало</label><input type="date" class="input" name="start_date" value="${esc(opts.startDate || '')}"></div>
+          <div class="field"><label>Оценка, ч</label><input type="number" min="0" step="0.25" class="input" name="estimate_hours" placeholder="0"></div>
+          <div class="field span-3"><label>Теги</label><input class="input" name="tags" placeholder="через запятую: срочно, клиент"></div>
+          <div class="span-3" data-role="required-custom"></div>
+        </div>
+        <div class="auth-error mt-16 hidden" data-role="create-error"></div>
+        <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)">
+          <button type="button" class="btn" data-close-modal>Отмена</button>
+          <button type="submit" class="btn btn-primary">${OB.icon('plus', 16)} Создать задачу</button>
+        </div>
+      </form>`,
+      onMount(el) {
+        const form = el.querySelector('form');
+        const projectSelect = form.querySelector('[name="project_id"]');
+        const statusSelect = form.querySelector('[name="status_id"]');
+        const requiredBox = form.querySelector('[data-role="required-custom"]');
+        function refreshProject() {
+          projectId = Number(projectSelect.value);
+          statusSelect.innerHTML = OB.statusOptions(projectId, opts.statusId || null);
+          const reqFields = OB.projectFields(projectId).filter(f => !f.builtin && f.is_required);
+          const fake = { project_id: projectId, custom: {} };
+          requiredBox.innerHTML = reqFields.length ? `<div class="divider"></div><div class="eyebrow" style="margin-bottom:10px">Обязательные поля проекта</div><div class="form-grid">${reqFields.map(f => `<div class="field"><label>${esc(f.label)} <span class="req">*</span></label>${renderFieldControl(f, taskValue(fake, f), { task: fake, projectId })}${f.description ? `<span class="hint">${esc(f.description)}</span>` : ''}</div>`).join('')}</div>` : '';
+        }
+        projectSelect.addEventListener('change', () => { refreshProject(); });
+        refreshProject();
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const errBox = form.querySelector('[data-role="create-error"]');
+          errBox.classList.add('hidden');
+          const fd = new FormData(form);
+          const title = String(fd.get('title') || '').trim();
+          if (!title) { errBox.textContent = 'Укажите название задачи'; errBox.classList.remove('hidden'); return; }
+          const body = {
+            project_id: Number(fd.get('project_id')), title, description: String(fd.get('description') || ''),
+            status_id: Number(fd.get('status_id')), assignee_id: fd.get('assignee_id') ? Number(fd.get('assignee_id')) : null,
+            priority: String(fd.get('priority') || 'normal'), due_date: fd.get('due_date') || null, start_date: fd.get('start_date') || null,
+            estimate_minutes: OB.hoursToMins(fd.get('estimate_hours') || 0), tags: String(fd.get('tags') || '').split(',').map(x => x.trim()).filter(Boolean),
+          };
+          const allCustom = OB.projectFields(body.project_id).filter(f => !f.builtin);
+          const custom = {};
+          for (const f of allCustom) {
+            const v = readControl(form, f);
+            if (v === undefined) continue;
+            if (f.is_required || (Array.isArray(v) ? v.length : (v !== null && v !== ''))) custom[f.key] = v;
+          }
+          if (Object.keys(custom).length) body.custom = custom;
+          const submitBtn = form.querySelector('[type="submit"]'); submitBtn.disabled = true; submitBtn.innerHTML = 'Создаём…';
+          try {
+            const created = await OB.api('POST', '/api/tasks', body);
+            await OB.refresh(); ref.close(); OB.success(`Задача ${created.key} создана`); OB.rerender && OB.rerender();
+            OB.openTask(created.id, { onChanged: opts.onChanged });
+          } catch (err) {
+            errBox.textContent = err.message || 'Не удалось создать задачу'; errBox.classList.remove('hidden');
+            submitBtn.disabled = false; submitBtn.innerHTML = OB.icon('plus', 16) + ' Создать задачу';
+          }
+        });
+        setTimeout(() => form.querySelector('[name="title"]')?.focus(), 80);
+      },
+    });
+    return ref;
+  }
+})();

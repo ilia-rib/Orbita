@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { DB } from './src/db.mjs';
+import { createApi } from './src/api.mjs';
+import { registerSync } from './src/sync.mjs';
+import { VERSION, APP_NAME } from './src/util.mjs';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+
+function parseArgs(argv) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--open') out.open = true;
+    else if (a === '--no-open') out.open = false;
+    else if (a === '--port' || a === '-p') out.port = Number(argv[++i]);
+    else if (a === '--host') out.host = argv[++i];
+    else if (a === '--data-dir') out.dataDir = argv[++i];
+    else if (a === '--help' || a === '-h') out.help = true;
+  }
+  return out;
+}
+
+export function networkAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const i of list || []) {
+      if (i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')) out.push(i.address);
+    }
+  }
+  return [...new Set(out)];
+}
+
+export function resolveDataDir(cliDir) {
+  if (cliDir) return path.resolve(cliDir);
+  if (process.env.ORBITA_DATA_DIR) return path.resolve(process.env.ORBITA_DATA_DIR);
+  return path.join(__dirname, 'data');
+}
+
+export async function startServer(options = {}) {
+  const dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir();
+  fs.mkdirSync(dataDir, { recursive: true });
+  const db = new DB(path.join(dataDir, 'orbita.db'));
+  const host = options.host ?? '0.0.0.0';
+  let port = options.port ?? 4380;
+  const api = createApi({ db, dataDir, port, host });
+  registerSync(api, { db });
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname.startsWith('/api/')) {
+        await api.handle(req, res, url);
+        return;
+      }
+      if (!['GET', 'HEAD'].includes(req.method)) {
+        res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Method Not Allowed');
+        return;
+      }
+      let rel = decodeURIComponent(url.pathname);
+      if (rel === '/') rel = '/index.html';
+      // Only serve files from the public folder.
+      const filePath = path.resolve(PUBLIC_DIR, '.' + rel);
+      if (!filePath.startsWith(path.resolve(PUBLIC_DIR) + path.sep) && filePath !== path.resolve(PUBLIC_DIR)) {
+        res.writeHead(403); res.end('Forbidden'); return;
+      }
+      let target = filePath;
+      try {
+        const stat = fs.statSync(target);
+        if (stat.isDirectory()) target = path.join(target, 'index.html');
+      } catch { target = ''; }
+      if (!target || !fs.existsSync(target)) {
+        // SPA fallback for client-side routes
+        if (!path.extname(rel)) target = path.join(PUBLIC_DIR, 'index.html');
+        else { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
+      }
+      const ext = path.extname(target).toLowerCase();
+      const data = fs.readFileSync(target);
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Content-Length': data.length,
+        'Cache-Control': ext === '.html' ? 'no-cache' : 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Referrer-Policy': 'no-referrer',
+        'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'",
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      });
+      if (req.method === 'HEAD') res.end(); else res.end(data);
+    } catch (err) {
+      console.error('[http]', err);
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      if (!res.writableEnded) res.end('Internal Server Error');
+    }
+  });
+
+  const tryListen = () => new Promise((resolve, reject) => {
+    const onError = (err) => {
+      if (err.code === 'EADDRINUSE' && options.port == null && port < (options.port ?? 4380) + 20) {
+        port++; server.listen(port, host); return;
+      }
+      reject(err);
+    };
+    server.once('error', onError);
+    server.listen(port, host, () => { server.off('error', onError); resolve(); });
+  });
+  try { await tryListen(); } catch (err) { db.close(); throw err; }
+  const actualPort = server.address().port;
+  const localUrl = `http://127.0.0.1:${actualPort}`;
+  const lanUrls = host === '0.0.0.0' || host === '::' ? networkAddresses().map(ip => `http://${ip}:${actualPort}`) : [`http://${host}:${actualPort}`];
+  return {
+    server, db, api, port: actualPort, host, dataDir, localUrl, lanUrls,
+    async close() {
+      await new Promise(resolve => server.close(resolve));
+      db.close();
+    },
+  };
+}
+
+function openBrowser(url) {
+  try {
+    const platform = process.platform;
+    if (platform === 'win32') {
+      const children = [];
+      children.push(require_spawn('cmd', ['/c', 'start', '', url]));
+    } else if (platform === 'darwin') require_spawn('open', [url]);
+    else require_spawn('xdg-open', [url]);
+  } catch (e) { console.warn('Не удалось открыть браузер автоматически:', e.message); }
+}
+import { spawn } from 'node:child_process';
+function require_spawn(cmd, args) {
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  return child;
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isMain) {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    console.log(`${APP_NAME} ${VERSION} — офлайн-таск-менеджер для локальной сети.
+Использование: node server.mjs [--port 4380] [--host 0.0.0.0] [--data-dir ./data] [--open|--no-open]`);
+    process.exit(0);
+  }
+  startServer({ port: args.port, host: args.host, dataDir: args.dataDir }).then((srv) => {
+    console.log(`\n  ${APP_NAME} ${VERSION} — офлайн-таск-менеджер`);
+    console.log(`  Локальный адрес: ${srv.localUrl}`);
+    for (const u of srv.lanUrls) console.log(`  Для компьютеров и Android в локальной сети: ${u}`);
+    console.log(`  База данных: ${path.join(srv.dataDir, 'orbita.db')}`);
+    console.log('  Интернет не используется. Для остановки нажмите Ctrl+C.\n');
+    const shouldOpen = args.open === true || (args.open === undefined && process.env.ORBITA_OPEN === '1');
+    if (shouldOpen) openBrowser(srv.localUrl);
+    const shutdown = async () => { try { await srv.close(); } catch { /* ignore */ } process.exit(0); };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+  }).catch((err) => { console.error('Не удалось запустить сервер:', err.message); process.exit(1); });
+}

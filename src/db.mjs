@@ -1,0 +1,233 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const norm = (params) => params.map(v => v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
+
+export const FIELD_SEEDS = [
+  ['title', 'Название', 'text', [], 1, 1, 1, 1, 'full', 10],
+  ['description', 'Описание', 'textarea', [], 0, 1, 0, 0, 'full', 20],
+  ['status', 'Статус', 'status', [], 1, 1, 1, 1, 'half', 30],
+  ['assignee', 'Исполнитель', 'user', [], 0, 1, 1, 1, 'half', 40],
+  ['priority', 'Приоритет', 'priority', [], 1, 1, 1, 1, 'half', 50],
+  ['type', 'Тип задачи', 'select', [{ value: 'task', label: 'Задача', color: '#64748b' }, { value: 'bug', label: 'Ошибка', color: '#dc2626' }, { value: 'feature', label: 'Функция', color: '#7c3aed' }, { value: 'epic', label: 'Эпик', color: '#d97706' }], 0, 1, 1, 0, 'half', 60],
+  ['start_date', 'Планируемое начало', 'date', [], 0, 1, 0, 0, 'half', 70],
+  ['due_date', 'Срок выполнения', 'date', [], 0, 1, 1, 1, 'half', 80],
+  ['planned_date', 'Планируемая дата завершения', 'date', [], 0, 1, 0, 0, 'half', 90],
+  ['actual_date', 'Фактическая дата', 'date', [], 0, 1, 0, 0, 'half', 100],
+  ['estimate_minutes', 'Оценка, ч', 'number', [], 0, 1, 0, 0, 'half', 110],
+  ['spent_minutes', 'Затрачено, ч', 'number', [], 0, 1, 0, 0, 'half', 120],
+  ['auto_elapsed', 'Время в работе (авто)', 'computed', [], 0, 1, 0, 0, 'half', 130],
+  ['tags', 'Теги', 'tags', [], 0, 1, 0, 0, 'full', 140],
+];
+
+export const DEFAULT_STATUSES = [
+  { name: 'К выполнению', color: '#64748b', category: 'todo', wip_limit: null },
+  { name: 'В работе', color: '#2563eb', category: 'in_progress', wip_limit: 5 },
+  { name: 'На проверке', color: '#8b5cf6', category: 'in_progress', wip_limit: null },
+  { name: 'Готово', color: '#16a34a', category: 'done', wip_limit: null },
+];
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  display_name TEXT NOT NULL, email TEXT DEFAULT '', role TEXT NOT NULL DEFAULT 'member',
+  color TEXT NOT NULL DEFAULT '#6366f1', password_hash TEXT NOT NULL, password_salt TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE, device TEXT DEFAULT '', impersonated_by INTEGER,
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS departments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT DEFAULT '', color TEXT DEFAULT '#6366f1',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS department_members (
+  department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (department_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, department_id INTEGER NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+  key TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, description TEXT DEFAULT '', color TEXT DEFAULT '#6366f1',
+  lead_id INTEGER REFERENCES users(id) ON DELETE SET NULL, start_date TEXT, end_date TEXT,
+  archived INTEGER NOT NULL DEFAULT 0, next_task_number INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_members (
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member',
+  PRIMARY KEY (project_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS statuses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, color TEXT DEFAULT '#64748b', category TEXT NOT NULL DEFAULT 'todo',
+  position REAL NOT NULL DEFAULT 0, wip_limit INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fields (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  key TEXT NOT NULL, label TEXT NOT NULL, type TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
+  builtin INTEGER NOT NULL DEFAULT 0, system_key TEXT, is_required INTEGER NOT NULL DEFAULT 0,
+  visible INTEGER NOT NULL DEFAULT 1, show_on_card INTEGER NOT NULL DEFAULT 0, width TEXT NOT NULL DEFAULT 'half',
+  position REAL NOT NULL DEFAULT 0, default_value TEXT, description TEXT DEFAULT '', unit TEXT DEFAULT '',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (project_id, key)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, description TEXT DEFAULT '',
+  status_id INTEGER NOT NULL REFERENCES statuses(id), priority TEXT NOT NULL DEFAULT 'normal',
+  assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL, reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  start_date TEXT, due_date TEXT, planned_date TEXT, actual_date TEXT,
+  assigned_at TEXT, completed_at TEXT, estimate_minutes INTEGER NOT NULL DEFAULT 0,
+  spent_minutes INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]', type TEXT NOT NULL DEFAULT 'task',
+  custom_json TEXT NOT NULL DEFAULT '{}', position REAL NOT NULL DEFAULT 0, parent_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+  archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE (project_id, number), UNIQUE (key)
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status_id);
+CREATE TABLE IF NOT EXISTS task_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, field TEXT NOT NULL, old_value TEXT, new_value TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, body TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sprints (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, goal TEXT DEFAULT '', start_date TEXT, end_date TEXT, status TEXT NOT NULL DEFAULT 'planned',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS boards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, swimlane TEXT NOT NULL DEFAULT 'none', filters TEXT NOT NULL DEFAULT '{}',
+  card_fields TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dashboards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, widgets TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL, title TEXT NOT NULL, body TEXT DEFAULT '',
+  color TEXT NOT NULL DEFAULT '#fef3c7', pinned INTEGER NOT NULL DEFAULT 0, event_at TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_user ON notes(user_id);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, description TEXT DEFAULT '', location TEXT DEFAULT '', start_at TEXT NOT NULL,
+  end_at TEXT, all_day INTEGER NOT NULL DEFAULT 0, color TEXT NOT NULL DEFAULT '#6366f1',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL, entity TEXT DEFAULT '', entity_id TEXT DEFAULT '', details TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS change_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT NOT NULL, entity_id INTEGER NOT NULL, op TEXT NOT NULL,
+  user_id INTEGER, device_id TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS usb_cursors (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, device_id TEXT NOT NULL,
+  cursor INTEGER NOT NULL DEFAULT 0, last_sync_at TEXT, PRIMARY KEY (user_id, device_id)
+);
+CREATE TABLE IF NOT EXISTS usb_external_ids (
+  user_id INTEGER NOT NULL, device_id TEXT NOT NULL, client_id TEXT NOT NULL,
+  entity TEXT NOT NULL, server_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, device_id, client_id, entity)
+);
+`;
+
+export class DB {
+  constructor(file) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    this.file = file;
+    this.d = new DatabaseSync(file);
+    this.d.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+    this.d.exec(SCHEMA);
+  }
+  exec(sql) { return this.d.exec(sql); }
+  get(sql, ...params) { return this.d.prepare(sql).get(...norm(params)); }
+  all(sql, ...params) { return this.d.prepare(sql).all(...norm(params)); }
+  run(sql, ...params) {
+    const r = this.d.prepare(sql).run(...norm(params));
+    return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
+  }
+  tx(fn) {
+    this.d.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.d.exec('COMMIT');
+      return result;
+    } catch (e) {
+      try { this.d.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw e;
+    }
+  }
+  close() { try { this.d.close(); } catch { /* ignore */ } }
+}
+
+export function seedDefaultFields(db, projectId, ts) {
+  for (const [key, label, type, options, req, visible, card, builtin, width, pos] of FIELD_SEEDS) {
+    let unit = '';
+    if (key === 'estimate_minutes' || key === 'spent_minutes') unit = 'hours';
+    db.run(`INSERT INTO fields (project_id,key,label,type,options,builtin,system_key,is_required,visible,show_on_card,width,position,unit,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      projectId, key, label, type, JSON.stringify(options), 1, key,
+      requiredBuiltin(key) ? 1 : 0, visible, card, width, pos, unit, ts, ts);
+  }
+}
+
+function requiredBuiltin(key) { return ['title', 'status', 'priority'].includes(key); }
+
+export function createProjectScaffold(db, { departmentId, key, name, description = '', color = '#6366f1', leadId = null, startDate = null, endDate = null, creatorId = null }, ts) {
+  const p = db.run(`INSERT INTO projects (department_id,key,name,description,color,lead_id,start_date,end_date,created_at,updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)`, departmentId, key, name, description, color, leadId, startDate, endDate, ts, ts);
+  const projectId = p.id;
+  let pos = 0;
+  for (const s of DEFAULT_STATUSES) {
+    db.run(`INSERT INTO statuses (project_id,name,color,category,position,wip_limit,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+      projectId, s.name, s.color, s.category, pos, s.wip_limit, ts, ts);
+    pos += 1;
+  }
+  seedDefaultFields(db, projectId, ts);
+  db.run(`INSERT INTO boards (project_id,name,swimlane,filters,card_fields,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
+    projectId, 'Основная доска', 'none', '{}', '[]', ts, ts);
+  if (creatorId) db.run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', projectId, creatorId, 'manager');
+  if (leadId) db.run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', projectId, leadId, 'manager');
+  return projectId;
+}
+
+export function audit(db, userId, action, entity = '', entityId = '', details = '', ts = new Date().toISOString()) {
+  db.run('INSERT INTO audit_log (user_id,action,entity,entity_id,details,created_at) VALUES (?,?,?,?,?,?)',
+    userId, action, entity, String(entityId ?? ''), typeof details === 'string' ? details : JSON.stringify(details), ts);
+}
+
+export function logChange(db, entity, entityId, op, userId, deviceId = null, ts = new Date().toISOString()) {
+  db.run('INSERT INTO change_log (entity,entity_id,op,user_id,device_id,created_at) VALUES (?,?,?,?,?,?)',
+    entity, entityId, op, userId, deviceId, ts);
+}
+
+export function getMeta(db, key, fallback = null) {
+  const row = db.get('SELECT value FROM meta WHERE key=?', key);
+  return row ? row.value : fallback;
+}
+
+export function setMeta(db, key, value) {
+  db.run('INSERT INTO meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, String(value));
+}

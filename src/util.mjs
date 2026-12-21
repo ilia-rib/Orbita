@@ -1,0 +1,81 @@
+export const VERSION = '1.0.0';
+export const APP_NAME = 'Орбита';
+
+export const nowISO = () => new Date().toISOString();
+
+export function todayISO(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function parseJson(value, fallback) {
+  if (value == null || value === '') return fallback;
+  if (typeof value === 'object') return value;
+  try { return JSON.parse(value); } catch { return fallback; }
+}
+
+export function cleanString(value, max = 10000) {
+  if (value == null) return '';
+  return String(value).replace(/\u0000/g, '').trim().slice(0, max);
+}
+
+export function boolInt(value) {
+  return value === true || value === 1 || value === '1' || value === 'true' ? 1 : 0;
+}
+
+export function slugKey(input) {
+  const map = {
+    а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'
+  };
+  let s = String(input || '').toLowerCase().split('').map(ch => map[ch] ?? ch).join('');
+  s = s.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 26);
+  return s || 'field';
+}
+
+export class HttpError extends Error {
+  constructor(status, message, details) {
+    super(message);
+    this.status = status;
+    this.details = details;
+  }
+}
+
+export function requireString(value, label, { min = 1, max = 200 } = {}) {
+  const s = cleanString(value, max + 1);
+  if (s.length < min) throw new HttpError(400, `Поле «${label}» обязательно`);
+  if (s.length > max) throw new HttpError(400, `Поле «${label}» длиннее ${max} символов`);
+  return s;
+}
+
+export function optionalDate(value, label = 'Дата') {
+  if (value == null || value === '') return null;
+  const s = String(value).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s + 'T00:00:00Z'))) {
+    throw new HttpError(400, `Некорректная дата в поле «${label}»`);
+  }
+  return s;
+}
+
+export function optionalDateTime(value, label = 'Дата и время') {
+  if (value == null || value === '') return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) throw new HttpError(400, `Некорректная дата в поле «${label}»`);
+  return d.toISOString();
+}
+
+export function optionalInt(value, label = 'Число', { min = 0, max = 1_000_000_000 } = {}) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new HttpError(400, `Поле «${label}» должно быть числом`);
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+export function clampNumber(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function escapeLike(s) {
+  return String(s).replace(/[\\%_]/g, '\\$&');
+}
