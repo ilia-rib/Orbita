@@ -1,0 +1,249 @@
+import { nowISO, cleanString, parseJson, HttpError } from './util.mjs';
+import { buildState } from './api.mjs';
+import { audit } from './db.mjs';
+
+export const SYNC_FORMAT = 'orbita-usb-sync';
+export const SYNC_VERSION = 1;
+
+const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
+const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
+const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
+
+function norm(value) {
+  if (value === undefined || value === null) return null;
+  if (Array.isArray(value) || typeof value === 'object') return JSON.stringify(value);
+  return typeof value === 'boolean' ? (value ? '1' : '0') : String(value);
+}
+
+function same(a, b) { return norm(a) === norm(b); }
+
+export function serverPackage(db, user, deviceId = 'android') {
+  const state = buildState(db, user);
+  const notes = db.all('SELECT * FROM notes WHERE user_id=? ORDER BY updated_at DESC', user.id).map(n => ({ ...n, pinned: !!n.pinned }));
+  const events = db.all('SELECT * FROM events WHERE user_id=? ORDER BY start_at', user.id).map(e => ({ ...e, all_day: !!e.all_day }));
+  const cursorRow = db.get('SELECT COALESCE(MAX(seq),0) AS c FROM change_log');
+  const ts = nowISO();
+  const pkg = {
+    format: SYNC_FORMAT,
+    version: SYNC_VERSION,
+    kind: 'snapshot',
+    userId: user.id,
+    username: user.username,
+    deviceId: cleanString(deviceId, 80).replace(/[^a-zA-Z0-9_.-]/g, '_') || 'android',
+    generatedAt: ts,
+    serverCursor: cursorRow?.c || 0,
+    data: {
+      users: state.users,
+      departments: state.departments,
+      department_members: state.department_members,
+      projects: state.projects,
+      project_members: state.project_members,
+      statuses: state.statuses,
+      fields: state.fields,
+      tasks: state.tasks,
+      notes,
+      events,
+      boards: state.boards,
+      sprints: state.sprints,
+      comments: state.comments,
+      history: state.history,
+    },
+  };
+  return pkg;
+}
+
+export function registerSync(api, { db }) {
+  const invoke = (method, pattern, body, params, user, deviceId) => {
+    const route = api.routes.find(r => r.method === method && r.pattern === pattern);
+    if (!route) throw new Error(`Sync route not found: ${method} ${pattern}`);
+    return route.handler({ req: null, res: null, url: null, db, body, params, user, deviceId, token: null });
+  };
+
+  api.add('GET', '/api/usb/export', (ctx) => {
+    const deviceId = cleanString(ctx.url.searchParams.get('device') || ctx.deviceId || 'android', 80).replace(/[^a-zA-Z0-9_.-]/g, '_') || 'android';
+    const pkg = serverPackage(db, ctx.user, deviceId);
+    const ts = nowISO();
+    db.run(`INSERT INTO usb_cursors (user_id,device_id,cursor,last_sync_at) VALUES (?,?,?,?)
+            ON CONFLICT(user_id,device_id) DO UPDATE SET cursor=excluded.cursor,last_sync_at=excluded.last_sync_at`,
+      ctx.user.id, deviceId, pkg.serverCursor, ts);
+    audit(db, ctx.user.id, 'usb_export', 'sync', deviceId, `Курсор: ${pkg.serverCursor}`);
+    return pkg;
+  });
+
+  api.add('POST', '/api/usb/sync', (ctx) => {
+    const pkg = ctx.body;
+    if (!pkg || pkg.format !== SYNC_FORMAT) throw new HttpError(400, 'Это не файл синхронизации «Орбиты»');
+    if (pkg.version !== SYNC_VERSION) throw new HttpError(400, 'Версия формата синхронизации не поддерживается');
+    if (pkg.kind !== 'changes') throw new HttpError(400, 'Ожидался пакет изменений с Android-устройства');
+    if (Number(pkg.userId) !== Number(ctx.user.id)) throw new HttpError(403, 'Пакет создан для другого пользователя. Войдите под тем же логином, что и на Android.');
+    const deviceId = cleanString(pkg.deviceId || 'android', 80).replace(/[^a-zA-Z0-9_.-]/g, '_') || 'android';
+    const changes = pkg.changes && typeof pkg.changes === 'object' ? pkg.changes : {};
+    const result = { applied: 0, created: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], mappings: {}, processedAt: nowISO() };
+    const mappings = result.mappings;
+
+    const saveMapping = (clientId, entity, serverId) => {
+      if (!clientId) return;
+      db.run(`INSERT INTO usb_external_ids (user_id,device_id,client_id,entity,server_id,created_at) VALUES (?,?,?,?,?,?)
+              ON CONFLICT(user_id,device_id,client_id,entity) DO UPDATE SET server_id=excluded.server_id`,
+        ctx.user.id, deviceId, String(clientId), entity, serverId, nowISO());
+      mappings[String(clientId)] = serverId;
+    };
+    const getMapping = (clientId, entity) => {
+      if (!clientId) return null;
+      return db.get('SELECT server_id FROM usb_external_ids WHERE user_id=? AND device_id=? AND client_id=? AND entity=?', ctx.user.id, deviceId, String(clientId), entity)?.server_id || null;
+    };
+
+    // ---------- tasks ----------
+    for (const item of Array.isArray(changes.tasks) ? changes.tasks.slice(0, 5000) : []) {
+      try {
+        if (!item || typeof item !== 'object') continue;
+        const clientId = item.client_id || item.local_id || null;
+        const isNew = !item.id || typeof item.id !== 'number';
+        if (isNew) {
+          if (!clientId) { result.errors.push({ entity: 'task', message: 'Новая задача без client_id пропущена' }); continue; }
+          const mapped = getMapping(clientId, 'task');
+          if (mapped) {
+            saveMapping(clientId, 'task', mapped);
+            result.skipped++;
+            continue;
+          }
+          const values = { ...(item.values || {}) };
+          for (const k of ['id', 'number', 'key', 'auto_elapsed_minutes', 'created_at', 'updated_at', 'reporter_id', 'assigned_at', 'completed_at']) delete values[k];
+          const created = invoke('POST', '/api/tasks', values, {}, ctx.user, deviceId);
+          saveMapping(clientId, 'task', created.id);
+          result.created++; result.applied++;
+          continue;
+        }
+        const id = Number(item.id);
+        const task = db.get('SELECT * FROM tasks WHERE id=?', id);
+        if (!task) { result.errors.push({ entity: 'task', id, message: 'Задача не найдена на сервере' }); continue; }
+        if (item.operation === 'delete') {
+          const current = db.get('SELECT updated_at FROM tasks WHERE id=?', id);
+          if (item.base_updated_at && current && !same(current.updated_at, item.base_updated_at)) {
+            result.conflicts.push({ entity: 'task', id, key: task.key, field: '_deleted', message: 'Задача изменена на сервере — удаление пропущено', serverUpdatedAt: current.updated_at });
+            continue;
+          }
+          invoke('DELETE', '/api/tasks/:id', {}, { id: String(id) }, ctx.user, deviceId);
+          result.deleted++; result.applied++;
+          continue;
+        }
+        const state = buildState(db, ctx.user);
+        const current = state.tasks.find(t => t.id === id);
+        if (!current) { result.errors.push({ entity: 'task', id, message: 'Нет доступа к задаче' }); continue; }
+        const base = item.base && typeof item.base === 'object' ? item.base : {};
+        const values = item.values && typeof item.values === 'object' ? item.values : {};
+        const patch = {};
+        for (const key of TASK_KEYS) {
+          if (!(key in values)) continue;
+          if (same(base[key], values[key])) continue;
+          if (same(current[key], base[key]) || same(current[key], values[key])) patch[key] = values[key];
+          else result.conflicts.push({ entity: 'task', id, key: task.key, field: key, base: base[key] ?? null, server: current[key] ?? null, client: values[key] ?? null, message: 'Поле изменено и на сервере, и на Android — сохранена версия сервера' });
+        }
+        if (Object.keys(patch).length) {
+          invoke('PATCH', '/api/tasks/:id', patch, { id: String(id) }, ctx.user, deviceId);
+          result.applied++;
+        } else result.skipped++;
+      } catch (e) {
+        result.errors.push({ entity: 'task', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) });
+      }
+    }
+
+    // ---------- notes ----------
+    for (const item of Array.isArray(changes.notes) ? changes.notes.slice(0, 2000) : []) {
+      try {
+        if (!item || typeof item !== 'object') continue;
+        const clientId = item.client_id || item.local_id || null;
+        const isNew = !item.id || typeof item.id !== 'number';
+        if (isNew) {
+          if (!clientId) continue;
+          const mapped = getMapping(clientId, 'note');
+          if (mapped) { saveMapping(clientId, 'note', mapped); result.skipped++; continue; }
+          const values = { ...(item.values || {}) };
+          for (const k of ['id', 'user_id', 'created_at', 'updated_at']) delete values[k];
+          const created = invoke('POST', '/api/notes', values, {}, ctx.user, deviceId);
+          saveMapping(clientId, 'note', created.id);
+          result.created++; result.applied++;
+          continue;
+        }
+        const id = Number(item.id);
+        const note = db.get('SELECT * FROM notes WHERE id=?', id);
+        if (!note) { result.errors.push({ entity: 'note', id, message: 'Заметка не найдена на сервере' }); continue; }
+        if (note.user_id !== ctx.user.id && ctx.user.role !== 'admin') { result.errors.push({ entity: 'note', id, message: 'Нет доступа к заметке' }); continue; }
+        if (item.operation === 'delete') {
+          if (item.base_updated_at && !same(note.updated_at, item.base_updated_at)) {
+            result.conflicts.push({ entity: 'note', id, field: '_deleted', message: 'Заметка изменена на сервере — удаление пропущено' });
+            continue;
+          }
+          invoke('DELETE', '/api/notes/:id', {}, { id: String(id) }, ctx.user, deviceId);
+          result.deleted++; result.applied++;
+          continue;
+        }
+        const base = item.base && typeof item.base === 'object' ? item.base : {};
+        const values = item.values && typeof item.values === 'object' ? item.values : {};
+        const current = { ...note, pinned: !!note.pinned };
+        const patch = {};
+        for (const key of NOTE_KEYS) {
+          if (!(key in values)) continue;
+          if (same(base[key], values[key])) continue;
+          if (same(current[key], base[key]) || same(current[key], values[key])) patch[key] = values[key];
+          else result.conflicts.push({ entity: 'note', id, field: key, base: base[key] ?? null, server: current[key] ?? null, client: values[key] ?? null, message: 'Конфликт заметки — сохранена версия сервера' });
+        }
+        if (Object.keys(patch).length) { invoke('PATCH', '/api/notes/:id', patch, { id: String(id) }, ctx.user, deviceId); result.applied++; }
+        else result.skipped++;
+      } catch (e) { result.errors.push({ entity: 'note', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
+    }
+
+    // ---------- events ----------
+    for (const item of Array.isArray(changes.events) ? changes.events.slice(0, 2000) : []) {
+      try {
+        if (!item || typeof item !== 'object') continue;
+        const clientId = item.client_id || item.local_id || null;
+        const isNew = !item.id || typeof item.id !== 'number';
+        if (isNew) {
+          if (!clientId) continue;
+          const mapped = getMapping(clientId, 'event');
+          if (mapped) { saveMapping(clientId, 'event', mapped); result.skipped++; continue; }
+          const values = { ...(item.values || {}) };
+          for (const k of ['id', 'user_id', 'created_at', 'updated_at']) delete values[k];
+          const created = invoke('POST', '/api/events', values, {}, ctx.user, deviceId);
+          saveMapping(clientId, 'event', created.id);
+          result.created++; result.applied++;
+          continue;
+        }
+        const id = Number(item.id);
+        const event = db.get('SELECT * FROM events WHERE id=?', id);
+        if (!event) { result.errors.push({ entity: 'event', id, message: 'Событие не найдено на сервере' }); continue; }
+        if (event.user_id !== ctx.user.id && ctx.user.role !== 'admin') { result.errors.push({ entity: 'event', id, message: 'Нет доступа к событию' }); continue; }
+        if (item.operation === 'delete') {
+          if (item.base_updated_at && !same(event.updated_at, item.base_updated_at)) {
+            result.conflicts.push({ entity: 'event', id, field: '_deleted', message: 'Событие изменено на сервере — удаление пропущено' });
+            continue;
+          }
+          invoke('DELETE', '/api/events/:id', {}, { id: String(id) }, ctx.user, deviceId);
+          result.deleted++; result.applied++;
+          continue;
+        }
+        const base = item.base && typeof item.base === 'object' ? item.base : {};
+        const values = item.values && typeof item.values === 'object' ? item.values : {};
+        const current = { ...event, all_day: !!event.all_day };
+        const patch = {};
+        for (const key of EVENT_KEYS) {
+          if (!(key in values)) continue;
+          if (same(base[key], values[key])) continue;
+          if (same(current[key], base[key]) || same(current[key], values[key])) patch[key] = values[key];
+          else result.conflicts.push({ entity: 'event', id, field: key, base: base[key] ?? null, server: current[key] ?? null, client: values[key] ?? null, message: 'Конфликт события — сохранена версия сервера' });
+        }
+        if (Object.keys(patch).length) { invoke('PATCH', '/api/events/:id', patch, { id: String(id) }, ctx.user, deviceId); result.applied++; }
+        else result.skipped++;
+      } catch (e) { result.errors.push({ entity: 'event', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
+    }
+
+    const response = serverPackage(db, ctx.user, deviceId);
+    response.result = result;
+    db.run(`INSERT INTO usb_cursors (user_id,device_id,cursor,last_sync_at) VALUES (?,?,?,?)
+            ON CONFLICT(user_id,device_id) DO UPDATE SET cursor=excluded.cursor,last_sync_at=excluded.last_sync_at`,
+      ctx.user.id, deviceId, response.serverCursor, nowISO());
+    audit(db, ctx.user.id, 'usb_import', 'sync', deviceId, JSON.stringify({ applied: result.applied, created: result.created, conflicts: result.conflicts.length, errors: result.errors.length }));
+    return response;
+  });
+}

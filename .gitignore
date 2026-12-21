@@ -1,0 +1,22 @@
+# Рабочие базы и локальные данные
+/data/
+/data-demo/
+*.db
+*.db-wal
+*.db-shm
+
+# Инструменты сборки Android (JDK/SDK), локальный ключ подписи и распакованная сборка
+/.android-tools/
+/android/build/
+/android/signing/
+/dist/Orbita-Windows/
+/dist/Orbita-Windows.zip
+/.webtest/
+/.edge-*/
+/*.log
+/.pkgtest-data/
+
+# Служебные файлы ОС
+Thumbs.db
+desktop.ini
+.DS_Store
