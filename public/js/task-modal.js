@@ -228,12 +228,13 @@
         const items = history.map(h => {
           const u = OB.user(h.user_id); const label = OB.labelsForHistory(h.field, task, task.project_id);
           let text;
-          if (h.field === 'created') text = `создал(а) задачу ${esc(h.new_value || '')}`;
+          if (h.field === 'comment_deleted') text = 'удалил(а) комментарий';
+          else if (h.field === 'created') text = `создал(а) задачу ${esc(h.new_value || '')}`;
           else if (h.field === 'comment') text = `оставил(а) комментарий: «${esc(h.new_value || '')}»`;
           else if (h.field === 'status_category') text = `изменил(а) категорию статуса`;
           else if (h.field === 'assignee_id' || h.field === 'status_id' || h.field === 'priority') text = `${esc(label)}: <b>${esc(OB.formatHistoryValue(h.field, h.old_value, task.project_id))}</b> → <b>${esc(OB.formatHistoryValue(h.field, h.new_value, task.project_id))}</b>`;
           else text = `${esc(label)}: <b>${esc(OB.formatHistoryValue(h.field, h.old_value, task.project_id))}</b> → <b>${esc(OB.formatHistoryValue(h.field, h.new_value, task.project_id))}</b>`;
-          return `<div class="history-item"><div class="ic">${OB.icon(h.field === 'comment' ? 'message' : h.field === 'created' ? 'sparkles' : 'history', 13)}</div><div class="grow"><div class="txt"><b>${esc(u ? u.display_name : 'Система')}</b> ${text}</div><div class="when">${OB.fmtDateTime(h.created_at)}</div></div></div>`;
+          return `<div class="history-item"><div class="ic">${OB.icon(h.field === 'comment' ? 'message' : h.field === 'created' ? 'sparkles' : 'history', 13)}</div><div class="grow"><div class="txt">${OB.actorHTML(u && u.display_name, h.acting_admin_name)} ${text}</div><div class="when">${OB.fmtDateTime(h.created_at)}</div></div></div>`;
         }).join('');
         body = `<div class="drawer-body"><div class="section-title mb-8">История изменений</div>${items || '<div class="empty-state"><p>История появится после первого изменения задачи.</p></div>'}</div>`;
       }

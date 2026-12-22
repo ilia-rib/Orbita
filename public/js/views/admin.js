@@ -1,16 +1,18 @@
 (function () {
   'use strict';
   const OB = window.Orbita;
-  const state = { tab: 'users', audit: null, system: null };
+  const state = { tab: 'users', audit: null, system: null, filters: { q: '', user: '', action: '', from: '', to: '', impersonated: false } };
 
   const ACTION_LABELS = {
     setup: 'Первичная настройка', login: 'Вход в систему', login_failed: 'Неудачная попытка входа', password_change: 'Смена пароля',
-    user_create: 'Создание пользователя', user_update: 'Изменение пользователя', user_delete: 'Удаление пользователя', impersonate_start: 'Режим бога',
+    user_create: 'Создание пользователя', user_update: 'Изменение пользователя', user_delete: 'Удаление пользователя', impersonate_start: 'Режим бога: вход', impersonate_end: 'Режим бога: выход', logout: 'Выход из системы', login_blocked: 'Вход заблокирован: перебор',
     department_create: 'Создание отдела', department_update: 'Изменение отдела', department_delete: 'Удаление отдела', department_member_add: 'В отдел добавлен сотрудник', department_member_remove: 'Из отдела исключён сотрудник',
     project_create: 'Создание проекта', project_update: 'Изменение проекта', project_delete: 'Удаление проекта', project_member_add: 'Участник проекта', project_member_remove: 'Исключён из проекта',
-    task_create: 'Создание задачи', task_delete: 'Удаление задачи', status_create: 'Новый статус', status_update: 'Изменение статуса', status_delete: 'Удаление статуса',
-    field_create: 'Новое поле', field_update: 'Изменение поля', field_delete: 'Удаление поля', board_create: 'Новая доска', dashboard_create: 'Новая панель',
-    backup_download: 'Резервная копия', usb_export: 'USB: экспорт', usb_import: 'USB: импорт',
+    task_create: 'Создание задачи', task_update: 'Изменение задачи', comment_create: 'Новый комментарий', comment_delete: 'Удаление комментария', task_delete: 'Удаление задачи', status_create: 'Новый статус', status_update: 'Изменение статуса', status_delete: 'Удаление статуса',
+    field_create: 'Новое поле', field_update: 'Изменение поля', field_delete: 'Удаление поля', board_create: 'Новая доска', board_update: 'Изменение доски', board_delete: 'Удаление доски', sprint_create: 'Новый спринт', sprint_delete: 'Удаление спринта',
+    dashboard_create: 'Новая панель', dashboard_update: 'Изменение панели', dashboard_delete: 'Удаление панели', report_create: 'Новый отчёт', report_update: 'Изменение отчёта', report_delete: 'Удаление отчёта',
+    note_create: 'Новая заметка', note_update: 'Изменение заметки', note_delete: 'Удаление заметки', event_create: 'Новое событие', event_update: 'Изменение события', event_delete: 'Удаление события',
+    backup_download: 'Резервная копия', usb_export: 'USB: экспорт', usb_import: 'USB: импорт', log_download: 'Скачан журнал сервера', audit_retention: 'Срок хранения журнала',
   };
 
   function render(root) {
@@ -96,16 +98,97 @@
     void ref;
   }
 
+  const PAGE = 200, RETENTION = [[0, 'Хранить всё'], [90, '3 месяца'], [180, '6 месяцев'], [365, '1 год'], [730, '2 года'], [1095, '3 года']];
+  function auditQuery(limit, before) {
+    const f = state.filters, p = new URLSearchParams({ limit });
+    if (before) p.set('before', before);
+    for (const k of ['q', 'user', 'action']) if (f[k]) p.set(k, f[k]);
+    if (f.impersonated) p.set('impersonated', '1');
+    // Даты в фильтре местные, «по» включает весь день.
+    if (f.from) p.set('from', OB.parseDate(f.from).toISOString());
+    if (f.to) p.set('to', OB.addDays(f.to, 1).toISOString());
+    return '/api/admin/audit?' + p;
+  }
+  let auditSeq = 0;
+  async function loadAudit(root, append = false) {
+    const seq = ++auditSeq; const prev = append && state.audit ? state.audit.entries : [];
+    try {
+      const r = await OB.api('GET', auditQuery(PAGE, prev.length ? prev[prev.length - 1].id : null));
+      if (seq !== auditSeq) return;
+      state.audit = { ...r, entries: prev.concat(r.entries) };
+      const body = root.querySelector('[data-admin-body]'); if (body && state.tab === 'audit') renderAudit(root, body);
+    } catch (e) { OB.error(e); }
+  }
+  function actorText(e) { return { user: e.user_name || 'Система', admin: e.acting_admin_name || '' }; }
+
+  async function exportAudit() {
+    const cell = (v) => { let s = String(v === null || v === undefined ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+    const rows = [['Дата и время', 'Пользователь', 'Администратор (от имени пользователя)', 'Действие', 'Объект', 'Номер', 'Подробности']];
+    let before = null;
+    for (;;) {
+      const r = await OB.api('GET', auditQuery(1000, before));
+      for (const e of r.entries) { const a = actorText(e); rows.push([OB.toDateStr(e.created_at) + ' ' + new Date(e.created_at).toTimeString().slice(0, 8), a.user, a.admin, ACTION_LABELS[e.action] || e.action, e.entity, e.entity_id, e.details]); }
+      if (!r.hasMore) break;
+      before = r.entries[r.entries.length - 1].id;
+    }
+    // BOM и точка с запятой нужны, чтобы Excel с русскими настройками открыл файл без импорта.
+    OB.download(`orbita-audit-${OB.today()}.csv`, '\ufeff' + rows.map(x => x.map(cell).join(';')).join('\r\n'), 'text/csv');
+    OB.success(`Выгружено записей: ${rows.length - 1}`);
+  }
+
+  async function showDeletedTask(id) {
+    const t = await OB.api('GET', '/api/admin/deleted-tasks/' + id);
+    const value = (v) => OB.esc(v === null || v === '' ? 'пусто' : v);
+    const items = t.history.map(h => {
+      const text = h.field === 'created' ? 'создал(а) задачу' : h.field === 'comment' ? `оставил(а) комментарий: «${OB.esc(h.new_value)}»` : h.field === 'comment_deleted' ? 'удалил(а) комментарий'
+        : `${OB.esc(OB.labelsForHistory(h.field, null, null) || h.field)}: <b>${value(h.old_value)}</b> → <b>${value(h.new_value)}</b>`;
+      return `<div class="history-item"><div class="grow"><div class="txt">${OB.actorHTML(h.user_name, h.acting_admin_name)} ${text}</div><div class="when">${OB.fmtDateTime(h.created_at)}</div></div></div>`;
+    }).join('');
+    OB.openModal({ title: `${t.key} · ${t.title}`, sub: 'Удалена ' + OB.fmtDateTime(t.deleted_at), body: `<div data-role="deleted-history">${items || 'История пуста.'}</div>` });
+  }
+  async function showDeletedProject(id, title) {
+    const { tasks } = await OB.api('GET', '/api/admin/deleted-tasks?project_id=' + id);
+    OB.openModal({
+      title: 'Задачи удалённого проекта', sub: title,
+      body: tasks.length ? tasks.map(t => `<div style="padding:4px 0"><button class="link-btn" data-deleted-task="${t.task_id}">${OB.esc(t.key)}</button> ${OB.esc(t.title)}</div>`).join('') : 'Сохранённых задач нет.',
+      onMount(el) { el.querySelectorAll('[data-deleted-task]').forEach(b => b.onclick = () => showDeletedTask(b.dataset.deletedTask).catch(OB.error)); },
+    });
+  }
+
   function renderAudit(root, body) {
     if (state.audit === null) {
       body.innerHTML = `<div class="card card-pad"><div class="empty-state" style="padding:26px"><p>Загружаем журнал действий…</p></div></div>`;
-      OB.api('GET', '/api/admin/audit?limit=400').then(r => { state.audit = r.entries; if (state.tab === 'audit') renderAudit(root, root.querySelector('[data-admin-body]')); }).catch(e => { OB.error(e); });
-      return;
+      loadAudit(root); return;
     }
-    const entries = state.audit;
-    body.innerHTML = `<div class="row between mb-12"><div><div class="section-title">Журнал действий</div><div class="muted small mt-4">Последние ${entries.length} записей. Время указано локальное. Входы, изменения данных администраторами и действия пользователей сохраняются в базе.</div></div><button class="btn btn-sm" data-audit-reload>${OB.icon('sync', 14)} Обновить журнал</button></div>
-      <div class="card" style="overflow:hidden">${entries.length ? entries.map(e => `<div class="audit-row"><div class="time">${OB.fmtDateTime(e.created_at)}</div><div class="who">${OB.esc(e.display_name || e.username || 'Система')}</div><div class="action-cell"><span class="audit-badge">${OB.esc(ACTION_LABELS[e.action] || e.action)}</span><div class="details">${e.entity ? OB.esc(e.entity) + (e.entity_id ? ' #' + OB.esc(e.entity_id) : '') : ''}${e.details ? ' · ' + OB.esc(e.details) : ''}</div></div></div>`).join('') : `<div class="empty-state"><p>Журнал пока пуст.</p></div>`}</div>`;
-    body.querySelector('[data-audit-reload]').onclick = async () => { try { const r = await OB.api('GET', '/api/admin/audit?limit=400'); state.audit = r.entries; renderAudit(root, body); } catch (e) { OB.error(e); } };
+    const { entries, hasMore, retentionDays } = state.audit; const f = state.filters;
+    const opt = (v, label, cur) => `<option value="${OB.esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${OB.esc(label)}</option>`;
+    const row = (e) => {
+      const link = e.action === 'task_delete' ? `<button class="link-btn" data-deleted-task="${OB.esc(e.entity_id)}">История задачи</button>` : e.action === 'project_delete' ? `<button class="link-btn" data-deleted-project="${OB.esc(e.entity_id)}" data-title="${OB.esc(e.details)}">Удалённые задачи</button>` : '';
+      return `<div class="audit-row"><div class="time">${OB.fmtDateTime(e.created_at)}</div><div class="who" style="font-weight:400">${OB.actorHTML(e.user_name, e.acting_admin_name)}</div><div class="action-cell"><span class="audit-badge">${OB.esc(ACTION_LABELS[e.action] || e.action)}</span> ${link}<div class="details">${e.entity ? OB.esc(e.entity) + (e.entity_id ? ' #' + OB.esc(e.entity_id) : '') : ''}${e.details ? ' · ' + OB.esc(e.details) : ''}</div></div></div>`;
+    };
+    body.innerHTML = `<div class="row between mb-12 wrap"><div><div class="section-title">Журнал действий</div><div class="muted small mt-4">Показано записей: ${entries.length}${hasMore ? ', есть более ранние' : ''}. Время указано местное.</div></div>
+        <div class="row wrap"><label class="muted small">Срок хранения <select class="select" data-audit-retention style="width:auto">${RETENTION.map(([v, l]) => opt(v, l, retentionDays)).join('')}</select></label><button class="btn btn-sm" data-audit-export>${OB.icon('download', 14)} Выгрузить CSV</button><button class="btn btn-sm" data-audit-reload>${OB.icon('sync', 14)} Обновить журнал</button></div></div>
+      <div class="card card-pad mb-12"><div class="row wrap">
+        <input class="input" data-af="q" placeholder="Поиск по подробностям и именам" value="${OB.esc(f.q)}" style="flex:1 1 200px">
+        <select class="select" data-af="user" style="width:auto"><option value="">Все пользователи</option>${OB.state.users.map(u => opt(u.id, u.display_name, f.user)).join('')}</select>
+        <select class="select" data-af="action" style="width:auto"><option value="">Все действия</option>${Object.entries(ACTION_LABELS).map(([k, l]) => opt(k, l, f.action)).join('')}</select>
+        <label class="muted small">с <input class="input" type="date" data-af="from" value="${OB.esc(f.from)}" style="width:auto"></label><label class="muted small">по <input class="input" type="date" data-af="to" value="${OB.esc(f.to)}" style="width:auto"></label>
+        <label class="small"><input type="checkbox" data-af="impersonated" ${f.impersonated ? 'checked' : ''}> Только «от имени»</label></div></div>
+      <div class="card" style="overflow:hidden">${entries.length ? entries.map(row).join('') : `<div class="empty-state"><p>Записей нет.</p></div>`}</div>
+      ${hasMore ? `<div class="row mt-12" style="justify-content:center"><button class="btn" data-audit-more>Показать ещё</button></div>` : ''}`;
+
+    body.querySelectorAll('[data-af]').forEach(inp => { inp.onchange = () => { f[inp.dataset.af] = inp.type === 'checkbox' ? inp.checked : inp.value; loadAudit(root); }; });
+    body.querySelector('[data-audit-reload]').onclick = () => loadAudit(root);
+    body.querySelector('[data-audit-more]')?.addEventListener('click', () => loadAudit(root, true));
+    body.querySelector('[data-audit-export]').onclick = (ev) => { const b = ev.currentTarget; b.disabled = true; exportAudit().catch(OB.error).finally(() => { b.disabled = false; }); };
+    body.querySelectorAll('[data-deleted-task]').forEach(b => b.onclick = () => showDeletedTask(b.dataset.deletedTask).catch(OB.error));
+    body.querySelectorAll('[data-deleted-project]').forEach(b => b.onclick = () => showDeletedProject(b.dataset.deletedProject, b.dataset.title).catch(OB.error));
+    body.querySelector('[data-audit-retention]').onchange = async (ev) => {
+      const days = Number(ev.target.value);
+      if (days && !await OB.confirm({ title: 'Ограничить срок хранения?', html: `Записи журнала и история удалённых задач старше <b>${days} дн.</b> будут удалены сейчас и дальше будут удаляться автоматически. Вернуть их нельзя, поэтому при необходимости сначала выгрузите CSV.`, confirmText: 'Удалять старые записи' })) { ev.target.value = String(retentionDays); return; }
+      try { const r = await OB.api('PUT', '/api/admin/audit-retention', { days }); OB.success(`Срок хранения изменён. Удалено записей: ${r.deleted}`); } catch (e) { OB.error(e); }
+      loadAudit(root);
+    };
   }
 
   function renderSystem(root, body) {
@@ -119,18 +202,20 @@
       <div class="card card-pad"><div class="section-title mb-8">${OB.icon('database', 16)} База данных</div><div class="kv"><span class="k">Файл базы</span><span class="v" style="max-width:330px">${OB.esc(s.dbFile)}</span></div><div class="kv"><span class="k">Размер</span><span class="v">${mb} МБ</span></div><div class="kv"><span class="k">Режим</span><span class="v">SQLite · WAL · локально</span></div><div class="kv"><span class="k">Записей задач</span><span class="v">${s.counts.tasks}</span></div><div class="kv"><span class="k">Пользователей</span><span class="v">${s.counts.users}</span></div><div class="row mt-12" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" data-backup>${OB.icon('download', 14)} Скачать резервную копию</button><button class="btn btn-sm" data-copy-path>${OB.icon('copy', 14)} Скопировать путь к БД</button></div></div>
       <div class="card card-pad"><div class="section-title mb-8">${OB.icon('sync', 16)} Сервер в локальной сети</div><div class="kv"><span class="k">Версия «Орбиты»</span><span class="v">${OB.esc(s.version)}</span></div><div class="kv"><span class="k">Адрес сервера</span><span class="v">${OB.esc(location.origin)}</span></div>${(s.interfaces || []).map(i => `<div class="kv"><span class="k">${OB.esc(i.name)}</span><span class="v"><code>http://${OB.esc(i.address)}:${s.port}</code></span></div>`).join('') || '<div class="kv"><span class="k">Сетевые интерфейсы</span><span class="v">не обнаружены</span></div>'}<div class="kv"><span class="k">Порт</span><span class="v">${s.port}</span></div><div class="kv"><span class="k">Время работы</span><span class="v">${Math.floor(s.uptimeSec / 60)} мин</span></div><div class="kv"><span class="k">Среда</span><span class="v">Node.js ${OB.esc(s.node)} · ${OB.esc(s.platform)}</span></div><div class="alert alert-info mt-12" style="font-size:11.5px">${OB.icon('info', 15)}<div>Передайте сотрудникам адрес вида <b>http://${OB.esc((s.interfaces || [])[0]?.address || 'IP-сервера')}:${s.port}</b> — он работает только внутри локальной сети и не требует интернета.</div></div></div>
       <div class="card card-pad"><div class="section-title mb-8">${OB.icon('upload', 16)} Перенос базы на другой компьютер</div><ol style="margin:0;padding-left:19px;font-size:12.5px;color:var(--ink-2);line-height:1.8"><li>На новом ПК скопируйте папку «Орбита» и запустите ярлык один раз, затем закройте окно сервера.</li><li>Остановите сервер на старом ПК (закройте окно). Скопируйте файл <b>orbita.db</b> из папки <b>data</b> на новый ПК в ту же папку <b>data</b>, заменив файл.</li><li>Запустите сервер на новом ПК. Сообщите сотрудникам новый адрес в локальной сети; на Android откройте новый адрес в браузере.</li></ol><div class="alert alert-warn mt-12" style="font-size:11.5px">${OB.icon('alert', 15)}<div>Не копируйте файл базы во время активной записи. Для резервной копии «на лету» используйте кнопку скачивания — она безопасно снимает согласованный снимок SQLite.</div></div></div>
+      <div class="card card-pad"><div class="section-title mb-8">${OB.icon('history', 16)} Журнал сервера</div><div class="kv"><span class="k">Файл</span><span class="v" style="max-width:330px">${OB.esc(s.logFile)}</span></div><div class="kv"><span class="k">Размер</span><span class="v">${Math.max(1, Math.round(s.logSize / 1024))} КБ</span></div><div class="muted small mt-8">Запуски, остановки и ошибки сервера, а также ошибки интерфейса у сотрудников. Если программа показала «Код для администратора», найдите его в этом файле.</div><button class="btn btn-sm mt-12" data-server-log>${OB.icon('download', 14)} Скачать журнал</button></div>
       <div class="card card-pad"><div class="section-title mb-8">${OB.icon('usb', 16)} История USB-синхронизаций</div>${(s.usbCursors || []).length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Пользователь</th><th>Устройство</th><th>Курсор</th><th>Когда</th></tr></thead><tbody>${s.usbCursors.map(c => `<tr><td>@${OB.esc(c.username)}</td><td>${OB.esc(c.device_id)}</td><td>${c.cursor}</td><td class="small muted">${OB.fmtDateTime(c.last_sync_at)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state" style="padding:24px 8px"><p>Обменов по USB ещё не было. Откройте раздел «USB-синхронизация» в меню слева.</p></div>`}</div>
     </div>`;
-    body.querySelector('[data-backup]').onclick = downloadBackup;
+    body.querySelector('[data-backup]').onclick = () => downloadFrom('/api/admin/backup', `orbita-backup-${OB.today()}.db`, 'Резервная копия базы сохранена');
+    body.querySelector('[data-server-log]').onclick = () => downloadFrom('/api/admin/server-log', `orbita-server-${OB.today()}.log`, 'Журнал сервера сохранён');
     body.querySelector('[data-copy-path]').onclick = () => OB.copy(s.dbFile);
   }
 
-  async function downloadBackup() {
+  async function downloadFrom(url, fallbackName, done) {
     try {
-      const res = await fetch('/api/admin/backup', { headers: { Authorization: 'Bearer ' + OB.token, 'X-Device-Id': OB.deviceId } });
-      if (!res.ok) { let msg = 'Не удалось создать резервную копию'; try { msg = (await res.json()).error || msg; } catch { /* ignore */ } throw new Error(msg); }
-      const blob = await res.blob(); const cd = res.headers.get('Content-Disposition') || ''; const m = cd.match(/filename="([^"]+)"/); const name = m ? m[1] : `orbita-backup-${OB.today()}.db`;
-      OB.download(name, blob, 'application/octet-stream'); OB.success('Резервная копия базы сохранена');
+      const res = await fetch(url, { headers: { Authorization: 'Bearer ' + OB.token, 'X-Device-Id': OB.deviceId } });
+      if (!res.ok) { let msg = 'Не удалось скачать файл'; try { msg = (await res.json()).error || msg; } catch { /* ignore */ } throw new Error(msg); }
+      const blob = await res.blob(); const m = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/);
+      OB.download(m ? m[1] : fallbackName, blob, 'application/octet-stream'); OB.success(done);
     } catch (e) { OB.error(e); }
   }
 

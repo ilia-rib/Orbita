@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
+  OB.VERSION = '1.2.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -214,7 +215,7 @@
     root.appendChild(el);
     setTimeout(() => { el.classList.add('leaving'); setTimeout(() => el.remove(), 220); }, ms);
   };
-  OB.error = function (e) { console.error(e); OB.toast(e && e.message ? e.message : String(e), 'error', 4800); };
+  OB.error = function (e) { console.error(e); if (OB.log) OB.log.error(e); OB.toast(e && e.message ? e.message : String(e), 'error', 4800); };
   OB.success = (m) => OB.toast(m, 'success');
 
   OB.modalStack = [];
@@ -323,6 +324,10 @@
   };
   OB.getInitialsColor = function (id) { return OB.USER_COLORS[(Number(id) || 0) % OB.USER_COLORS.length]; };
   OB.roleLabel = (role) => ({ admin: 'Администратор', manager: 'Руководитель', member: 'Сотрудник' }[role] || role);
+  /** Автор действия. Если администратор работал от чужого имени, показываем обоих. */
+  OB.actorHTML = function (name, adminName) {
+    return adminName ? `<b>${OB.esc(adminName)}</b> <span class="muted">(администратор) от имени</span> <b>${OB.esc(name || 'удалённого пользователя')}</b>` : `<b>${OB.esc(name || 'Система')}</b>`;
+  };
   OB.labelsForHistory = function (field, task, projectId) {
     if (field === 'title') return 'Название';
     if (field === 'description') return 'Описание';

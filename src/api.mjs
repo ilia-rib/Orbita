@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,9 @@ import {
 } from './auth.mjs';
 import {
   createProjectScaffold, audit, logChange, getMeta, setMeta, DEFAULT_STATUSES,
+  actorContext, recordHistory, archiveTasks, pruneAudit,
 } from './db.mjs';
+import { nullLogger } from './log.mjs';
 
 const PRIORITIES = ['low', 'normal', 'high', 'critical'];
 const TASK_TYPES = ['task', 'bug', 'feature', 'epic'];
@@ -26,6 +29,9 @@ const DUMMY_PASSWORD = hashPassword('orbita-timing-placeholder');
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_SYNC_BODY = 64 * 1024 * 1024;
 const STATE_HISTORY_LIMIT = 500;
+const SLOW_REQUEST_MS = 3000;
+const CLIENT_LOG_LIMIT = 60; // записей об ошибках клиента от одного пользователя за окно
+const AUDIT_RETENTION = [0, 90, 180, 365, 730, 1095]; // дней; 0 — хранить всё
 
 function jsonResponse(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -338,15 +344,6 @@ function clientIp(req) {
   return req.socket.remoteAddress || 'unknown';
 }
 
-function recordHistory(db, taskId, userId, changes, ts) {
-  for (const [field, { oldValue, newValue }] of Object.entries(changes)) {
-    db.run('INSERT INTO task_history (task_id,user_id,field,old_value,new_value,created_at) VALUES (?,?,?,?,?,?)',
-      taskId, userId, field,
-      oldValue == null ? null : (typeof oldValue === 'string' ? oldValue : JSON.stringify(oldValue)),
-      newValue == null ? null : (typeof newValue === 'string' ? newValue : JSON.stringify(newValue)), ts);
-  }
-}
-
 function normalized(v) {
   if (v == null) return null;
   if (Array.isArray(v) || typeof v === 'object') return JSON.stringify(v);
@@ -386,7 +383,7 @@ function defaultWidgets() {
   ];
 }
 
-export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
+export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nullLogger }) {
   const routes = [];
   const add = (method, pattern, handler, opts = {}) => {
     const keys = [];
@@ -447,6 +444,10 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const byIp = loginCounter(ip, now);
     const byPair = loginCounter(pairKey, now);
     const blocked = byPair.count >= LOGIN_LIMIT_PAIR ? byPair : byIp.count >= LOGIN_LIMIT_IP ? byIp : null;
+    if (blocked && !blocked.reported) {
+      blocked.reported = true; // одна запись на блокировку, а не на каждую попытку
+      audit(db, null, 'login_blocked', 'user', '', `IP: ${ip}, логин: ${username}`);
+    }
     if (blocked) throw new HttpError(429, `Слишком много попыток входа. Повторите через ${Math.ceil((blocked.reset - now) / 60000)} мин.`);
     // Попытка учитывается до проверки, чтобы параллельные запросы не обходили лимит.
     byIp.count++; byPair.count++;
@@ -454,7 +455,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     // Для неизвестного логина тоже считаем хэш: время ответа не выдаёт, существует ли пользователь.
     const matches = await verifyPassword(password, user ? user.password_salt : DUMMY_PASSWORD.salt, user ? user.password_hash : DUMMY_PASSWORD.hash);
     if (!user || !user.active || !matches) {
-      audit(db, user ? user.id : null, 'login_failed', 'user', user ? user.id : '', `IP: ${ip}`);
+      audit(db, user ? user.id : null, 'login_failed', 'user', user ? user.id : '', `IP: ${ip}, логин: ${username}`);
       throw new HttpError(401, 'Неверный логин или пароль');
     }
     byIp.count--;
@@ -464,7 +465,11 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     return { token: session.token, expires_at: session.expires_at, state: buildState(db, user) };
   }, { public: true });
 
-  add('POST', '/api/auth/logout', (ctx) => { revokeSession(db, ctx.token); return { ok: true }; });
+  add('POST', '/api/auth/logout', (ctx) => {
+    audit(db, ctx.user.id, ctx.user.impersonated_by ? 'impersonate_end' : 'logout', 'user', ctx.user.id);
+    revokeSession(db, ctx.token);
+    return { ok: true };
+  });
   add('GET', '/api/auth/me', (ctx) => ({ user: publicUser(ctx.user), impersonated_by: ctx.user.impersonated_by || null }));
   add('GET', '/api/state', (ctx) => {
     const version = db.dataVersion();
@@ -481,7 +486,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     db.run('UPDATE users SET password_hash=?, password_salt=?, updated_at=? WHERE id=?', hash, salt, nowISO(), ctx.user.id);
     revokeUserSessions(db, ctx.user.id);
     audit(db, ctx.user.id, 'password_change', 'user', ctx.user.id);
-    const session = createSession(db, ctx.user.id, 'desktop');
+    const session = createSession(db, ctx.user.id, 'desktop', ctx.user.impersonated_by);
     return { ok: true, token: session.token, expires_at: session.expires_at };
   });
 
@@ -562,15 +567,76 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const target = getUserRow(db, ctx.body.user_id);
     if (target.id === ctx.user.id) throw new HttpError(400, 'Вы уже действуете от своего имени');
     if (!target.active) throw new HttpError(409, 'Пользователь отключён');
-    const session = createSession(db, target.id, `impersonation by ${ctx.user.username}`, ctx.user.id);
+    // Из сеанса «от имени» можно войти дальше: ответственным остаётся исходный администратор.
+    const adminId = ctx.user.impersonated_by || ctx.user.id;
+    const session = createSession(db, target.id, `impersonation by ${ctx.user.username}`, adminId);
     audit(db, ctx.user.id, 'impersonate_start', 'user', target.id, `Вход в режим бога от имени ${target.username}`);
-    return { token: session.token, expires_at: session.expires_at, state: buildState(db, { ...target, impersonated_by: ctx.user.id }) };
+    return { token: session.token, expires_at: session.expires_at, state: buildState(db, { ...target, impersonated_by: adminId }) };
   });
 
   add('GET', '/api/admin/audit', (ctx) => {
     requireAdmin(ctx.user);
-    const limit = Math.min(500, Math.max(1, Number(ctx.url.searchParams.get('limit')) || 200));
-    return { entries: db.all(`SELECT a.*, u.username, u.display_name FROM audit_log a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT ?`, limit) };
+    const q = ctx.url.searchParams;
+    const limit = Math.min(1000, Math.max(1, Number(q.get('limit')) || 200));
+    const where = [], params = [];
+    const cond = (sql, ...values) => { where.push(sql); params.push(...values); };
+    if (q.get('before')) cond('id<?', parseId(q.get('before')));
+    if (q.get('user')) { const id = parseId(q.get('user')); cond('(user_id=? OR acting_admin_id=?)', id, id); }
+    if (q.get('action')) cond('action=?', q.get('action'));
+    if (q.get('impersonated')) cond('acting_admin_id IS NOT NULL');
+    for (const [name, op] of [['from', '>='], ['to', '<']]) {
+      if (!q.get(name)) continue;
+      const d = new Date(q.get(name)); if (Number.isNaN(d.getTime())) throw new HttpError(400, 'Некорректная дата в фильтре журнала');
+      cond(`created_at${op}?`, d.toISOString());
+    }
+    if (q.get('q')) {
+      const like = `%${escapeLike(q.get('q').slice(0, 200).toLowerCase())}%`;
+      cond("(lower_u(details) LIKE ? ESCAPE '\\' OR lower_u(user_name) LIKE ? ESCAPE '\\' OR lower_u(acting_admin_name) LIKE ? ESCAPE '\\')", like, like, like);
+    }
+    const rows = db.all(`SELECT * FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`, ...params, limit + 1);
+    return { entries: rows.slice(0, limit), hasMore: rows.length > limit, retentionDays: Number(getMeta(db, 'audit_retention_days', '0')) };
+  });
+
+  add('PUT', '/api/admin/audit-retention', (ctx) => {
+    requireAdmin(ctx.user);
+    const days = Number(ctx.body.days);
+    if (!AUDIT_RETENTION.includes(days)) throw new HttpError(400, 'Недопустимый срок хранения журнала');
+    setMeta(db, 'audit_retention_days', days);
+    const deleted = pruneAudit(db);
+    audit(db, ctx.user.id, 'audit_retention', 'audit', '', `Срок хранения: ${days ? days + ' дн.' : 'без ограничения'}, удалено записей: ${deleted}`);
+    return { ok: true, deleted };
+  });
+
+  add('GET', '/api/admin/deleted-tasks', (ctx) => {
+    requireAdmin(ctx.user);
+    const pid = parseId(ctx.url.searchParams.get('project_id'));
+    return { tasks: db.all('SELECT task_id,key,title,deleted_at FROM deleted_tasks WHERE project_id=? ORDER BY task_id DESC LIMIT 1000', pid) };
+  });
+  add('GET', '/api/admin/deleted-tasks/:id', (ctx) => {
+    requireAdmin(ctx.user);
+    const t = db.get('SELECT * FROM deleted_tasks WHERE task_id=?', parseId(ctx.params.id));
+    if (!t) throw new HttpError(404, 'История этой задачи не сохранилась');
+    return { key: t.key, title: t.title, deleted_at: t.deleted_at, history: parseJson(t.data, {}).history || [] };
+  });
+
+  add('GET', '/api/admin/server-log', (ctx) => {
+    requireAdmin(ctx.user);
+    audit(db, ctx.user.id, 'log_download', 'log');
+    resDownload(ctx.res, log.readAll(), `orbita-server-${todayISO()}.log`, 'text/plain; charset=utf-8');
+    return { __handled: true };
+  });
+
+  // Ошибки интерфейса с компьютеров сотрудников попадают в журнал сервера.
+  const clientLogCounters = new Map();
+  add('POST', '/api/client-log', (ctx) => {
+    const now = Date.now();
+    let c = clientLogCounters.get(ctx.user.id);
+    if (!c || c.reset <= now) clientLogCounters.set(ctx.user.id, c = { count: 0, reset: now + LOGIN_WINDOW_MS });
+    for (const e of (Array.isArray(ctx.body.entries) ? ctx.body.entries : []).slice(0, 20)) {
+      if (!e || typeof e !== 'object' || c.count++ >= CLIENT_LOG_LIMIT) continue;
+      log.error('client', cleanString(e.message, 500), { user: ctx.user.id, page: cleanString(e.page, 100), at: cleanString(e.time, 40), repeat: Number(e.count) > 1 ? Number(e.count) : null }, cleanString(e.stack, 3000) || null);
+    }
+    return { ok: true };
   });
 
   add('GET', '/api/admin/system', (ctx) => {
@@ -582,6 +648,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     let dbSize = 0;
     try { dbSize = fs.statSync(db.file).size; } catch { /* ignore */ }
     return {
+      logFile: log.file, logSize: log.size(),
       version: VERSION, dataDir, dbFile: db.file, dbSize, counts, port, host,
       uptimeSec: Math.round(process.uptime()), platform: process.platform, node: process.version,
       interfaces: Object.entries(os.networkInterfaces()).flatMap(([name, list]) => (list || []).filter(i => i.family === 'IPv4' && !i.internal).map(i => ({ name, address: i.address }))),
@@ -721,8 +788,11 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
   add('DELETE', '/api/projects/:id', (ctx) => {
     const p = getProject(db, ctx.params.id);
     requireProjectManage(db, ctx.user, p.id);
-    audit(db, ctx.user.id, 'project_delete', 'project', p.id, `${p.key} ${p.name}`);
-    db.run('DELETE FROM projects WHERE id=?', p.id);
+    db.tx(() => {
+      archiveTasks(db, db.all('SELECT id,project_id,key,title FROM tasks WHERE project_id=?', p.id), nowISO());
+      audit(db, ctx.user.id, 'project_delete', 'project', p.id, `${p.key} ${p.name}`);
+      db.run('DELETE FROM projects WHERE id=?', p.id);
+    });
     return { ok: true };
   });
 
@@ -1049,6 +1119,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
         next.title, next.description, next.status_id, next.priority, next.assignee_id, next.start_date, next.due_date, next.planned_date, next.actual_date,
         next.assigned_at, next.completed_at, next.estimate_minutes, next.spent_minutes, JSON.stringify(next.tags), next.type, next.custom_json, next.position, next.parent_id, next.archived, ts, task.id);
       recordHistory(db, task.id, ctx.user.id, changes, ts);
+      // Значения полей хранит история задачи, в журнале — только что и кем изменено.
+      audit(db, ctx.user.id, 'task_update', 'task', task.id, `${task.key}: ${Object.keys(changes).join(', ')}`, ts);
       logChange(db, 'task', task.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
     });
     return { ok: true };
@@ -1061,6 +1133,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
       throw new HttpError(403, 'Удалить задачу может её автор, руководитель проекта или администратор');
     }
     db.tx(() => {
+      archiveTasks(db, [task], nowISO());
       db.run('DELETE FROM tasks WHERE id=?', task.id);
       logChange(db, 'task', task.id, 'delete', ctx.user.id, ctx.deviceId, nowISO());
       audit(db, ctx.user.id, 'task_delete', 'task', task.id, `${task.key} ${task.title}`);
@@ -1083,15 +1156,20 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     db.run('UPDATE tasks SET updated_at=? WHERE id=?', ts, task.id);
     recordHistory(db, task.id, ctx.user.id, { comment: { oldValue: null, newValue: body.slice(0, 200) } }, ts);
     logChange(db, 'task', task.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
+    audit(db, ctx.user.id, 'comment_create', 'comment', r.id, task.key, ts);
     return { id: r.id };
   });
 
   add('DELETE', '/api/comments/:id', (ctx) => {
     const c = db.get('SELECT * FROM comments WHERE id=?', parseId(ctx.params.id));
     if (!c) throw new HttpError(404, 'Комментарий не найден');
-    requireProjectAccess(db, ctx.user, getTask(db, c.task_id).project_id);
+    const task = getTask(db, c.task_id);
+    requireProjectAccess(db, ctx.user, task.project_id);
     if (c.user_id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Можно удалить только свой комментарий');
     db.run('DELETE FROM comments WHERE id=?', c.id);
+    const ts = nowISO();
+    recordHistory(db, task.id, ctx.user.id, { comment_deleted: { oldValue: null, newValue: null } }, ts);
+    audit(db, ctx.user.id, 'comment_delete', 'comment', c.id, task.key, ts);
     return { ok: true };
   });
 
@@ -1121,6 +1199,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
       ctx.body.filters !== undefined ? JSON.stringify(ctx.body.filters && typeof ctx.body.filters === 'object' ? ctx.body.filters : {}) : b.filters,
       ctx.body.card_fields !== undefined ? JSON.stringify(Array.isArray(ctx.body.card_fields) ? ctx.body.card_fields.map(String).slice(0, 30) : []) : b.card_fields,
       ts, b.id);
+    audit(db, ctx.user.id, 'board_update', 'board', b.id, b.name, ts);
     return { ok: true };
   });
 
@@ -1130,6 +1209,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const count = db.get('SELECT COUNT(*) AS n FROM boards WHERE project_id=?', b.project_id).n;
     if (count <= 1) throw new HttpError(409, 'В проекте должна остаться хотя бы одна доска');
     db.run('DELETE FROM boards WHERE id=?', b.id);
+    audit(db, ctx.user.id, 'board_delete', 'board', b.id, b.name);
     return { ok: true };
   });
 
@@ -1142,6 +1222,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const r = db.run('INSERT INTO sprints (project_id,name,goal,start_date,end_date,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
       pid, name, cleanString(ctx.body.goal, 1000), optionalDate(ctx.body.start_date, 'Начало'), optionalDate(ctx.body.end_date, 'Окончание'),
       ['planned', 'active', 'done'].includes(ctx.body.status) ? ctx.body.status : 'planned', ts, ts);
+    audit(db, ctx.user.id, 'sprint_create', 'sprint', r.id, name, ts);
     return { id: r.id };
   });
   add('DELETE', '/api/sprints/:id', (ctx) => {
@@ -1149,6 +1230,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     if (!s) throw new HttpError(404, 'Спринт не найден');
     requireProjectManage(db, ctx.user, s.project_id);
     db.run('DELETE FROM sprints WHERE id=?', s.id);
+    audit(db, ctx.user.id, 'sprint_delete', 'sprint', s.id, s.name);
     return { ok: true };
   });
 
@@ -1175,6 +1257,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     db.run('UPDATE dashboards SET name=?,shared=?,widgets=?,updated_at=? WHERE id=?',
       b.name !== undefined ? requireString(b.name, 'Название панели', { max: 100 }) : d.name,
       shared, typeof widgets === 'string' ? widgets : JSON.stringify(widgets), nowISO(), d.id);
+    audit(db, ctx.user.id, 'dashboard_update', 'dashboard', d.id, d.name);
     return { ok: true };
   });
 
@@ -1182,6 +1265,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const d = getDashboard(db, ctx.params.id);
     if (d.owner_id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Можно удалять только свои панели');
     db.run('DELETE FROM dashboards WHERE id=?', d.id);
+    audit(db, ctx.user.id, 'dashboard_delete', 'dashboard', d.id, d.name);
     return { ok: true };
   });
 
@@ -1193,6 +1277,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const ts = nowISO();
     const r = db.run('INSERT INTO reports (owner_id,name,shared,config,created_at,updated_at) VALUES (?,?,?,?,?,?)',
       ctx.user.id, name, shared, JSON.stringify(config), ts, ts);
+    audit(db, ctx.user.id, 'report_create', 'report', r.id, name, ts);
     return { id: r.id };
   });
 
@@ -1205,6 +1290,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const config = b.config !== undefined ? JSON.stringify(b.config && typeof b.config === 'object' ? b.config : {}) : r.config;
     db.run('UPDATE reports SET name=?,shared=?,config=?,updated_at=? WHERE id=?',
       b.name !== undefined ? requireString(b.name, 'Название отчёта', { max: 100 }) : r.name, shared, config, nowISO(), r.id);
+    audit(db, ctx.user.id, 'report_update', 'report', r.id, r.name);
     return { ok: true };
   });
 
@@ -1212,6 +1298,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const r = getReport(db, ctx.params.id);
     if (r.owner_id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Можно удалять только свои отчёты');
     db.run('DELETE FROM reports WHERE id=?', r.id);
+    audit(db, ctx.user.id, 'report_delete', 'report', r.id, r.name);
     return { ok: true };
   });
 
@@ -1223,6 +1310,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const r = db.run('INSERT INTO notes (user_id,task_id,title,body,color,pinned,event_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
       ctx.user.id, taskId, title, cleanString(ctx.body.body, 30000), sanitizeColor(ctx.body.color, '#fef3c7'), boolInt(ctx.body.pinned), optionalDate(ctx.body.event_at, 'Дата заметки'), ts, ts);
     logChange(db, 'note', r.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
+    audit(db, ctx.user.id, 'note_create', 'note', r.id, '', ts);
     return { id: r.id };
   });
   add('PATCH', '/api/notes/:id', (ctx) => {
@@ -1238,6 +1326,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
       b.event_at !== undefined ? optionalDate(b.event_at, 'Дата заметки') : n.event_at,
       b.task_id !== undefined ? (Number(b.task_id) === n.task_id ? n.task_id : noteTaskId(db, ctx.user, b.task_id)) : n.task_id, ts, n.id);
     logChange(db, 'note', n.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
+    audit(db, ctx.user.id, 'note_update', 'note', n.id, '', ts);
     return { ok: true };
   });
   add('DELETE', '/api/notes/:id', (ctx) => {
@@ -1245,6 +1334,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     if (n.user_id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Нет доступа к заметке');
     db.run('DELETE FROM notes WHERE id=?', n.id);
     logChange(db, 'note', n.id, 'delete', ctx.user.id, ctx.deviceId, nowISO());
+    audit(db, ctx.user.id, 'note_delete', 'note', n.id);
     return { ok: true };
   });
 
@@ -1258,6 +1348,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     const r = db.run('INSERT INTO events (user_id,title,description,location,start_at,end_at,all_day,color,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
       ctx.user.id, title, cleanString(ctx.body.description, 3000), cleanString(ctx.body.location, 300), start, end, boolInt(ctx.body.all_day), sanitizeColor(ctx.body.color), ts, ts);
     logChange(db, 'event', r.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
+    audit(db, ctx.user.id, 'event_create', 'event', r.id, '', ts);
     return { id: r.id };
   });
   add('PATCH', '/api/events/:id', (ctx) => {
@@ -1275,6 +1366,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
       b.location !== undefined ? cleanString(b.location, 300) : e.location, start, end, allDay,
       b.color !== undefined ? sanitizeColor(b.color, e.color) : e.color, ts, e.id);
     logChange(db, 'event', e.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
+    audit(db, ctx.user.id, 'event_update', 'event', e.id, '', ts);
     return { ok: true };
   });
   add('DELETE', '/api/events/:id', (ctx) => {
@@ -1282,12 +1374,15 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
     if (e.user_id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Нет доступа к событию');
     db.run('DELETE FROM events WHERE id=?', e.id);
     logChange(db, 'event', e.id, 'delete', ctx.user.id, ctx.deviceId, nowISO());
+    audit(db, ctx.user.id, 'event_delete', 'event', e.id);
     return { ok: true };
   });
 
   // USB sync routes are registered separately (see sync.mjs) to keep conflict handling self-contained.
 
   async function handle(req, res, url) {
+    const started = Date.now();
+    let userId = null;
     try {
       const method = req.method.toUpperCase();
       let match = null;
@@ -1305,24 +1400,30 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0' }) {
       if (!route.public) {
         ctx.user = authenticate(db, ctx.token);
         if (!ctx.user) throw new HttpError(401, 'Требуется авторизация. Войдите в систему.');
+        userId = ctx.user.id;
       }
       ctx.deviceId = cleanString(req.headers['x-device-id'] || '', 100) || null;
       if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) ctx.body = await readBody(req, route.maxBytes);
       if (ctx.body === null || typeof ctx.body !== 'object' || Array.isArray(ctx.body)) throw new HttpError(400, 'Ожидается JSON-объект');
-      const result = await route.handler(ctx);
+      const result = await actorContext.run({ adminId: ctx.user?.impersonated_by || null }, () => route.handler(ctx));
+      const ms = Date.now() - started;
+      if (ms > SLOW_REQUEST_MS) log.warn('api', 'Медленный запрос', { method, path: url.pathname, user: userId, ms });
       if (result && result.__handled) return;
       jsonResponse(res, 200, result ?? { ok: true });
     } catch (err) {
       if (err instanceof HttpError) {
         jsonResponse(res, err.status, { error: err.message, details: err.details ?? null });
       } else {
-        console.error('[api]', err);
-        jsonResponse(res, 500, { error: 'Внутренняя ошибка сервера', detail: process.env.ORBITA_DEBUG ? String(err?.stack || err) : undefined });
+        // По коду из сообщения администратор найдёт подробности в журнале сервера.
+        const code = crypto.randomBytes(4).toString('hex');
+        log.error('api', 'Внутренняя ошибка', { code, method: req.method, path: url.pathname, user: userId, ms: Date.now() - started }, err);
+        if (res.headersSent) { res.destroy(); return; }
+        jsonResponse(res, 500, { error: `Внутренняя ошибка сервера. Код для администратора: ${code}`, detail: process.env.ORBITA_DEBUG ? String(err?.stack || err) : undefined });
       }
     }
   }
 
-  return { handle, add, routes };
+  return { handle, add, routes, log };
 }
 
 function resDownload(res, buffer, filename, contentType) {

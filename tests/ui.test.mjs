@@ -1,6 +1,7 @@
 // Проверки в настоящем Chromium. Playwright не входит в зависимости проекта: без него тесты пропускаются.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -15,7 +16,7 @@ async function open(t, contextOptions = {}) {
   const browser = await chromium.launch(); t.after(() => browser.close());
   const page = await (await browser.newContext(contextOptions)).newPage();
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.addInitScript(tok => { if (location.protocol.startsWith('http')) localStorage.setItem('orbita_token', tok); }, app.admin);
+  await page.addInitScript(tok => { if (location.protocol.startsWith('http') && !localStorage.getItem('orbita_token')) localStorage.setItem('orbita_token', tok); }, app.admin);
   const { id } = await app.ok('POST', '/api/tasks', { project_id: app.project.id, title: 'Задача', description: 'старое', priority: 'low' });
   const enter = async () => { await page.goto(app.srv.localUrl + '/#/tasks'); await page.waitForSelector('[data-task-id]'); };
   const task = async () => (await app.ok('GET', '/api/state')).tasks.find(x => x.id === id);
@@ -105,8 +106,32 @@ test('Автономная сборка: местная дата, событие
     return { date: O.task(i).actual_date, ics: O.eventToICS({ id: 1, title: 'x', start_at: '2026-12-25', all_day: true }) };
   }, id);
   assert.equal(r.date, '2026-12-23');
+  const [log] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="save-log"]')]);
+  assert.match(fs.readFileSync(await log.path(), 'utf8'), /INFO.*Импорт: задач 1/);
   assert.match(r.ics, /DTSTART;VALUE=DATE:20261225/);
   await page.waitForSelector('[data-action="import-snapshot"]'); await pick('[data-action="import-snapshot"]');
   await page.waitForFunction(() => document.body.textContent.includes('Неотправленных изменений сохранено: 1'));
   assert.deepEqual(errors, []);
+});
+
+test('Журнал в интерфейсе: «от имени», фильтр, история удалённой задачи, CSV, журнал сервера', opts, async (t) => {
+  const { page, ok, srv, project, enter, errors } = await open(t);
+  const ivan = await ok('POST', '/api/users', { username: 'ivan', display_name: 'Иван', password: 'ivan12345' });
+  await ok('POST', `/api/projects/${project.id}/members`, { user_id: ivan.id, role: 'member' });
+  await enter(); await page.evaluate(() => { location.hash = '#/admin'; });
+  await page.click(`[data-impersonate="${ivan.id}"]`); await page.click('[data-yes]'); await page.waitForSelector('[data-action="exit-impersonation"]');
+  const made = await page.evaluate(async (p) => { const r = await window.Orbita.api('POST', '/api/tasks', { project_id: p, title: '=Чужая' }); await window.Orbita.refresh(); window.Orbita.openTask(r.id); return r.id; }, project.id);
+  await page.click('[data-tab="history"]'); assert.match(await page.textContent('.history-item'), /Админ \(администратор\) от имени Иван/);
+  await page.evaluate((i) => window.Orbita.api('DELETE', '/api/tasks/' + i), made);
+  await page.evaluate(() => window.Orbita.closeAllModals()); await page.click('[data-action="exit-impersonation"]');
+  await page.click('[data-admin-tab="audit"]'); await page.waitForSelector('[data-af="impersonated"]'); await page.check('[data-af="impersonated"]');
+  await page.waitForFunction(() => document.querySelector('.audit-row')?.textContent.includes('Режим бога: выход'));
+  await page.click('.audit-row [data-deleted-task]'); await page.waitForSelector('[data-role="deleted-history"] .history-item'); await page.keyboard.press('Escape');
+  const save = async (sel) => { const [d] = await Promise.all([page.waitForEvent('download'), page.click(sel)]); return fs.readFileSync(await d.path(), 'utf8'); };
+  const csv = await save('[data-audit-export]'); assert.ok(csv.startsWith('\ufeff"Дата')); assert.match(csv, /"Иван";"Админ";"Создание задачи"/); assert.ok(!csv.includes('Первичная настройка'));
+  await page.evaluate(() => { setTimeout(() => { throw new Error('сбой интерфейса'); }, 0); });
+  for (let i = 0; i < 40 && !srv.log.readAll().toString().includes('сбой интерфейса'); i++) await page.waitForTimeout(100);
+  await page.click('[data-admin-tab="system"]'); await page.waitForSelector('[data-server-log]');
+  assert.match(await save('[data-server-log]'), /\[client\] сбой интерфейса user=1/);
+  assert.deepEqual(errors, ['сбой интерфейса']);
 });

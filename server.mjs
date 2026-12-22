@@ -8,6 +8,8 @@ import { DB } from './src/db.mjs';
 import { createApi } from './src/api.mjs';
 import { registerSync } from './src/sync.mjs';
 import { VERSION, APP_NAME } from './src/util.mjs';
+import { createLogger } from './src/log.mjs';
+import { pruneAudit, SCHEMA_VERSION } from './src/db.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,10 +55,13 @@ export function resolveDataDir(cliDir) {
 export async function startServer(options = {}) {
   const dataDir = options.dataDir ? path.resolve(options.dataDir) : resolveDataDir();
   fs.mkdirSync(dataDir, { recursive: true });
-  const db = new DB(path.join(dataDir, 'orbita.db'));
+  const log = createLogger({ dir: path.join(dataDir, 'logs') });
+  let db;
+  try { db = new DB(path.join(dataDir, 'orbita.db')); }
+  catch (e) { log.error('server', 'Не удалось открыть базу', {}, e); throw e; }
   const host = options.host ?? '0.0.0.0';
   let port = options.port ?? 4380;
-  const api = createApi({ db, dataDir, port, host });
+  const api = createApi({ db, dataDir, port, host, log });
   registerSync(api, { db });
 
   const server = http.createServer(async (req, res) => {
@@ -102,7 +107,7 @@ export async function startServer(options = {}) {
       });
       if (req.method === 'HEAD') res.end(); else res.end(data);
     } catch (err) {
-      console.error('[http]', err);
+      log.error('http', 'Ошибка при отдаче файла', { method: req.method, path: String(req.url || '').split('?')[0] }, err);
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
       if (!res.writableEnded) res.end('Internal Server Error');
     }
@@ -120,17 +125,33 @@ export async function startServer(options = {}) {
   for (;;) {
     try { await listen(); break; } catch (err) {
       if (err.code === 'EADDRINUSE' && port < lastPort) { port++; continue; }
+      log.error('server', 'Не удалось занять порт', { host, port }, err);
       db.close(); throw err;
     }
   }
   const actualPort = server.address().port;
   const localUrl = `http://127.0.0.1:${actualPort}`;
   const lanUrls = host === '0.0.0.0' || host === '::' ? networkAddresses().map(ip => `http://${ip}:${actualPort}`) : [`http://${host}:${actualPort}`];
+  if (log.markRunning()) log.warn('server', 'Прошлый запуск завершился аварийно: процесс был убит или пропало питание');
+  if (db.migratedFrom) log.info('server', 'Схема базы обновлена', { from: db.migratedFrom.schema, to: SCHEMA_VERSION, backup: db.migratedFrom.backup });
+  log.info('server', 'Сервер запущен', { version: VERSION, node: process.version, platform: process.platform, host, port: actualPort, data: dataDir });
+  const prune = () => {
+    try { const n = pruneAudit(db); if (n) log.info('audit', 'Удалены старые записи журнала действий', { count: n }); }
+    catch (e) { log.error('audit', 'Не удалось очистить журнал действий', {}, e); }
+  };
+  prune();
+  const pruneTimer = setInterval(prune, 24 * 3600 * 1000); pruneTimer.unref();
   return {
-    server, db, api, port: actualPort, host, dataDir, localUrl, lanUrls,
+    log, server, db, api, port: actualPort, host, dataDir, localUrl, lanUrls,
     async close() {
+      clearInterval(pruneTimer);
+      // Незавершённые соединения не должны задерживать остановку: при закрытии окна Windows даёт несколько секунд.
+      const force = setTimeout(() => server.closeAllConnections(), 2000);
       await new Promise(resolve => server.close(resolve));
+      clearTimeout(force);
       db.close();
+      log.info('server', 'Сервер остановлен');
+      log.markStopped();
     },
   };
 }
@@ -171,11 +192,24 @@ if (isMain) {
     console.log(`  Локальный адрес: ${srv.localUrl}`);
     for (const u of srv.lanUrls) console.log(`  Для компьютеров и Android в локальной сети: ${u}`);
     console.log(`  База данных: ${path.join(srv.dataDir, 'orbita.db')}`);
+    console.log(`  Журнал: ${srv.log.file}`);
     console.log('  Интернет не используется. Для остановки нажмите Ctrl+C.\n');
     const shouldOpen = args.open === true || (args.open === undefined && process.env.ORBITA_OPEN === '1');
     if (shouldOpen) openBrowser(srv.localUrl);
-    const shutdown = async () => { try { await srv.close(); } catch { /* ignore */ } process.exit(0); };
-    process.on('SIGINT', shutdown);
-    process.on('SIGTERM', shutdown);
+    let stopping = false;
+    const shutdown = async (signal) => {
+      if (stopping) return; stopping = true;
+      srv.log.info('server', 'Получен сигнал остановки', { signal });
+      try { await srv.close(); } catch (e) { srv.log.error('server', 'Ошибка при остановке', {}, e); }
+      process.exit(0);
+    };
+    // SIGHUP — закрытие окна консоли, SIGBREAK — Ctrl+Break в Windows.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, shutdown);
+    const crash = (title) => (err) => {
+      srv.log.fatal('server', title, err instanceof Error ? err : new Error(String(err)));
+      srv.db.close(); srv.log.markStopped(); process.exit(1);
+    };
+    process.on('uncaughtException', crash('Аварийное завершение: необработанная ошибка'));
+    process.on('unhandledRejection', crash('Аварийное завершение: необработанный отказ промиса'));
   }).catch((err) => { console.error('Не удалось запустить сервер:', err.message); process.exit(1); });
 }

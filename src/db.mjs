@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -161,6 +162,19 @@ const MIGRATIONS = [
    CREATE INDEX IF NOT EXISTS idx_history_created ON task_history(created_at);
    CREATE INDEX IF NOT EXISTS idx_comments_task ON comments(task_id);
    CREATE INDEX IF NOT EXISTS idx_sessions_impersonated ON sessions(impersonated_by);`,
+  // Имена хранятся в самой записи: журнал должен читаться и после удаления пользователя.
+  `ALTER TABLE audit_log ADD COLUMN user_name TEXT;
+   ALTER TABLE audit_log ADD COLUMN acting_admin_id INTEGER;
+   ALTER TABLE audit_log ADD COLUMN acting_admin_name TEXT;
+   ALTER TABLE task_history ADD COLUMN acting_admin_id INTEGER;
+   ALTER TABLE task_history ADD COLUMN acting_admin_name TEXT;
+   UPDATE audit_log SET user_name=(SELECT display_name FROM users u WHERE u.id=audit_log.user_id);
+   CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+   CREATE TABLE deleted_tasks (
+     task_id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL,
+     data TEXT NOT NULL, deleted_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_deleted_tasks_project ON deleted_tasks(project_id);`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
@@ -173,6 +187,8 @@ export class DB {
     try {
       this.d.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
       this.migrate();
+      // Встроенный LIKE не различает регистр только для латиницы.
+      this.d.function('lower_u', { deterministic: true }, (s) => String(s ?? '').toLowerCase());
       this.run('INSERT OR IGNORE INTO meta (key,value) VALUES (?,?)', 'instance_id', crypto.randomUUID());
     } catch (e) { this.close(); throw e; }
   }
@@ -184,6 +200,7 @@ export class DB {
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
       const backup = `${this.file}.schema${current}-${stamp}.bak`;
       this.run('VACUUM INTO ?', backup);
+      this.migratedFrom = { schema: current, backup };
     }
     for (let v = current; v < SCHEMA_VERSION; v++) {
       this.tx(() => { this.d.exec(MIGRATIONS[v]); this.d.exec(`PRAGMA user_version = ${v + 1}`); });
@@ -243,9 +260,52 @@ export function createProjectScaffold(db, { departmentId, key, name, description
   return projectId;
 }
 
+/** Администратор, который выполняет текущий запрос от имени другого пользователя: { adminId }. */
+export const actorContext = new AsyncLocalStorage();
+function actingAdmin(db) {
+  const id = actorContext.getStore()?.adminId;
+  return id ? [id, db.get('SELECT display_name FROM users WHERE id=?', id)?.display_name || `#${id}`] : [null, null];
+}
+
 export function audit(db, userId, action, entity = '', entityId = '', details = '', ts = new Date().toISOString()) {
-  db.run('INSERT INTO audit_log (user_id,action,entity,entity_id,details,created_at) VALUES (?,?,?,?,?,?)',
-    userId, action, entity, String(entityId ?? ''), typeof details === 'string' ? details : JSON.stringify(details), ts);
+  const userName = userId ? db.get('SELECT display_name FROM users WHERE id=?', userId)?.display_name : null;
+  db.run('INSERT INTO audit_log (user_id,user_name,acting_admin_id,acting_admin_name,action,entity,entity_id,details,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    userId, userName ?? null, ...actingAdmin(db), action, entity, String(entityId ?? ''), typeof details === 'string' ? details : JSON.stringify(details), ts);
+}
+
+export function recordHistory(db, taskId, userId, changes, ts) {
+  const text = (v) => (v == null ? null : typeof v === 'string' ? v : JSON.stringify(v));
+  const acting = actingAdmin(db);
+  for (const [field, { oldValue, newValue }] of Object.entries(changes)) {
+    db.run('INSERT INTO task_history (task_id,user_id,acting_admin_id,acting_admin_name,field,old_value,new_value,created_at) VALUES (?,?,?,?,?,?,?,?)',
+      taskId, userId, ...acting, field, text(oldValue), text(newValue), ts);
+  }
+}
+
+/** Сохраняет историю задач перед удалением: сама она исчезает вместе с задачей. Названия статусов и имена записываются текстом. */
+export function archiveTasks(db, tasks, ts) {
+  const users = new Map(db.all('SELECT id,display_name FROM users').map(u => [String(u.id), u.display_name]));
+  const statuses = new Map(db.all('SELECT id,name FROM statuses').map(s => [String(s.id), s.name]));
+  const readable = (field, v) => (v == null ? null : field === 'status_id' ? statuses.get(v) ?? v : field === 'assignee_id' ? users.get(v) ?? v : v);
+  for (const t of tasks) {
+    const history = db.all('SELECT * FROM task_history WHERE task_id=? ORDER BY created_at DESC, id DESC', t.id).map(h => ({
+      field: h.field, old_value: readable(h.field, h.old_value), new_value: readable(h.field, h.new_value), created_at: h.created_at,
+      user_name: users.get(String(h.user_id)) ?? null, acting_admin_name: h.acting_admin_name,
+    }));
+    db.run('INSERT OR REPLACE INTO deleted_tasks (task_id,project_id,key,title,data,deleted_at) VALUES (?,?,?,?,?,?)',
+      t.id, t.project_id, t.key, t.title, JSON.stringify({ history }), ts);
+  }
+}
+
+/** Удаляет записи журнала старше заданного администратором срока. 0 — хранить всё. */
+export function pruneAudit(db, now = Date.now()) {
+  const days = Number(getMeta(db, 'audit_retention_days', '0'));
+  if (!(days > 0)) return 0;
+  const cutoff = new Date(now - days * 86400000).toISOString();
+  return db.tx(() => {
+    db.run('DELETE FROM deleted_tasks WHERE deleted_at<?', cutoff);
+    return db.run('DELETE FROM audit_log WHERE created_at<?', cutoff).changes;
+  });
 }
 
 export function logChange(db, entity, entityId, op, userId, deviceId = null, ts = new Date().toISOString()) {

@@ -104,8 +104,10 @@
         <div class="auth-error hidden" id="off-import-error"></div>
         <button class="btn btn-primary btn-lg btn-block" id="off-import-btn">${icon('upload', 17)} Выбрать файл .orbitasync</button>
         <div class="auth-hint">${icon('info', 15)}<span>Вход по логину и паролю выполняется на компьютере с основной базой. Android-копия содержит данные только того пользователя, для которого сформирован пакет.</span></div>
+        <button class="link-btn" id="off-save-log" style="margin-top:14px">Сохранить лог ошибок</button>
         <div class="divider" style="margin-top:24px"></div><div class="muted small" style="line-height:1.65">Если телефон и компьютер находятся в одной локальной сети, проще открыть в браузере адрес сервера (например, <b>http://192.168.1.10:4380</b>) и войти под своим логином — это полноценный сетевой клиент с общей базой.</div>
       </div></section></div>`;
+    root.querySelector('#off-save-log').onclick = () => OB.log.save();
     root.querySelector('#off-import-btn').onclick = async () => {
       const errBox = root.querySelector('#off-import-error'); errBox.classList.add('hidden');
       const file = await OB.pickFile('.orbitasync,.json,application/json'); if (!file) return;
@@ -196,10 +198,12 @@
     document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) panel.classList.add('hidden'); });
   }
 
-  function exitImpersonation() {
+  async function exitImpersonation() {
     let adminToken = null; try { adminToken = sessionStorage.getItem('orbita_admin_token'); } catch { /* ignore */ }
     if (!adminToken) { OB.toast('Сессия администратора не найдена. Войдите снова под своей учётной записью.', 'error', 4500); doLogout(); return; }
     try { sessionStorage.removeItem('orbita_admin_token'); sessionStorage.removeItem('orbita_admin_name'); } catch { /* ignore */ }
+    // Сеанс «от имени» завершается сразу, и его окончание попадает в журнал.
+    try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + OB.token }, body: '{}' }); } catch { /* сеанс истечёт сам */ }
     OB.token = adminToken; OB.setToken(adminToken); location.hash = '#/admin'; location.reload();
   }
 
@@ -241,7 +245,7 @@
     const titleEl = document.getElementById('topbar-title'); if (titleEl) titleEl.textContent = ROUTES[currentRoute].title;
     document.title = `${ROUTES[currentRoute].title} · Орбита`;
     const prevY = window.scrollY;
-    try { view.render(content, lastCtx); } catch (e) { console.error(e); content.innerHTML = `<div class="alert alert-danger">${icon('alert', 17)}<div><b>Не удалось открыть раздел.</b><br>${OB.esc(e.message || String(e))}</div></div>`; }
+    try { view.render(content, lastCtx); } catch (e) { console.error(e); if (OB.log) OB.log.error(e); content.innerHTML = `<div class="alert alert-danger">${icon('alert', 17)}<div><b>Не удалось открыть раздел.</b><br>${OB.esc(e.message || String(e))}</div></div>`; }
     updateOfflineBanner();
     if (scroll) window.scrollTo(0, 0); else window.scrollTo(0, prevY);
   }
@@ -285,7 +289,7 @@
     const modeMeta = document.querySelector('meta[name="orbita-mode"]');
     const isFile = location.protocol === 'file:' || location.protocol === 'content:' || window.ORBITA_OFFLINE === true || !!(modeMeta && modeMeta.content === 'android-offline');
     if (isFile) {
-      OB.mode = 'offline';
+      OB.mode = 'offline'; OB.log.info('Запуск ' + OB.VERSION);
       if (OB.offline.init()) { OB.state = OB.offline.getState(); OB.screen = 'app'; renderShell(); renderRoute({ scroll: true }); }
       else OB.showOfflineImport();
       return;

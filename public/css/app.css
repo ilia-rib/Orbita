@@ -523,7 +523,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 .admin-tab { border: 0; background: none; padding: 10px 14px; font-size: 13px; font-weight: 560; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .admin-tab:hover { color: var(--ink); }
 .admin-tab.active { color: var(--primary-600); border-bottom-color: var(--primary); font-weight: 650; }
-.audit-row { display: grid; grid-template-columns: 142px 110px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #eef1f6; font-size: 12px; align-items: start; }
+.audit-row { display: grid; grid-template-columns: 142px 190px 1fr; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #eef1f6; font-size: 12px; align-items: start; }
 .audit-row:last-child { border-bottom: 0; }
 .audit-row .time { color: var(--muted); font-size: 11px; }
 .audit-row .who { font-weight: 600; color: var(--ink-2); }

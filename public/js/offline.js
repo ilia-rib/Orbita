@@ -202,7 +202,7 @@
       if (prev && !sameOwner && !discard && offline.pendingCount()) throw err('Файл относится к другому пользователю или другой базе, а на телефоне есть неотправленные изменения.', 409);
       const prevLocal = db && db.state ? { dashboards: db.state.dashboards || [], reports: db.state.reports || [] } : { dashboards: [], reports: [] };
       const newState = clone({
-        server: { name: 'Орбита', version: '1.1.0', now: now(), offline: true },
+        server: { name: 'Орбита', version: OB.VERSION, now: now(), offline: true },
         me: { ...me, impersonated_by: null },
         users: d.users || [], departments: d.departments || [], department_members: d.department_members || [],
         projects: d.projects || [], project_members: d.project_members || [], statuses: d.statuses || [], fields: d.fields || [],
@@ -217,6 +217,7 @@
       // Если снимок не поместился в память телефона, продолжаем работать с прежними данными.
       try { save(); } catch (e) { db = prev; state = prev ? prev.state : null; throw e; }
       OB.state = state;
+      if (OB.log) OB.log.info(`Импорт: задач ${state.tasks.length}, сохранено правок ${report.kept}, не перенесено ${report.dropped.length}`);
       return { state, result: pkg.result || null, kept: report.kept, dropped: report.dropped };
     },
     exportChanges() {
@@ -256,6 +257,7 @@
     markExported(pkg) {
       if (!db) return;
       db.lastExportAt = now();
+      if (pkg && OB.log) OB.log.info(`Выгрузка: изменений ${countChanges(pkg)}`);
       if (pkg) db.exports = [...(db.exports || []), { id: pkg.exportId, changes: pkg.changes }].slice(-MAX_EXPORTS);
       save();
     },

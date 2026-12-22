@@ -98,6 +98,9 @@ export function registerSync(api, { db }) {
       return db.get('SELECT server_id FROM usb_external_ids WHERE user_id=? AND device_id=? AND client_id=? AND entity=?', ctx.user.id, deviceId, String(clientId), entity)?.server_id || null;
     };
 
+    // Отказ по правилам виден в отчёте об обмене, а сбой программы нужен ещё и в журнале.
+    const unexpected = (e, item) => { if (!(e instanceof HttpError)) api.log.error('usb', 'Сбой при обработке записи', { user: ctx.user.id, id: item?.id ?? item?.client_id }, e); };
+
     // Запись может ссылаться на задачу, созданную на телефоне в этом же пакете.
     const resolveTaskId = (item, taskId) => {
       if (!item.task_client_id) return taskId;
@@ -166,6 +169,7 @@ export function registerSync(api, { db }) {
           result.applied++;
         } else result.skipped++;
       } catch (e) {
+        unexpected(e, item);
         result.errors.push({ entity: 'task', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) });
       }
     }
@@ -214,7 +218,7 @@ export function registerSync(api, { db }) {
         }
         if (Object.keys(patch).length) { invoke('PATCH', '/api/notes/:id', patch, { id: String(id) }, ctx.user, deviceId); result.applied++; }
         else result.skipped++;
-      } catch (e) { result.errors.push({ entity: 'note', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
+      } catch (e) { unexpected(e, item); result.errors.push({ entity: 'note', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
     }
 
     // ---------- events ----------
@@ -259,7 +263,7 @@ export function registerSync(api, { db }) {
         }
         if (Object.keys(patch).length) { invoke('PATCH', '/api/events/:id', patch, { id: String(id) }, ctx.user, deviceId); result.applied++; }
         else result.skipped++;
-      } catch (e) { result.errors.push({ entity: 'event', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
+      } catch (e) { unexpected(e, item); result.errors.push({ entity: 'event', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
     }
 
     // ---------- comments ----------
@@ -280,7 +284,7 @@ export function registerSync(api, { db }) {
         const created = invoke('POST', '/api/tasks/:id/comments', { body: item.values?.body }, { id: String(resolveTaskId(item, item.task_id)) }, ctx.user, deviceId);
         saveMapping(clientId, 'comment', created.id);
         result.created++; result.applied++;
-      } catch (e) { result.errors.push({ entity: 'comment', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
+      } catch (e) { unexpected(e, item); result.errors.push({ entity: 'comment', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
     }
 
     const response = serverPackage(db, ctx.user, deviceId);

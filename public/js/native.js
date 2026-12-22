@@ -112,5 +112,7 @@
     return r;
   }
 
-  OB.native = { available, ensurePermission, getCalendars, addEvent, addTask, addEventObj, addWithPicker, saveBlob, hasPermission };
+  function getLog() { try { return available && typeof bridge.getLog === 'function' ? String(bridge.getLog() || '') : ''; } catch (e) { return 'Не удалось прочитать лог Android: ' + (e.message || e); } }
+
+  OB.native = { available, getLog, ensurePermission, getCalendars, addEvent, addTask, addEventObj, addWithPicker, saveBlob, hasPermission };
 })();
