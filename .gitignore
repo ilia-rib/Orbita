@@ -20,3 +20,9 @@
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# npm
+/node_modules/
+
+# Копии базы перед обновлением схемы
+*.bak

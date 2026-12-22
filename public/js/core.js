@@ -100,9 +100,13 @@
     }
     return data;
   };
+  let refreshSeq = 0;
   OB.refresh = async function () {
     if (OB.mode === 'offline') { OB.state = OB.offline.getState(); return OB.state; }
-    OB.state = await OB.api('GET', '/api/state');
+    // Ответы могут прийти не по порядку: применяем только ответ на самый поздний запрос.
+    const seq = ++refreshSeq; const since = OB.state && OB.state.version;
+    const next = await OB.api('GET', '/api/state' + (since ? '?since=' + encodeURIComponent(since) : ''));
+    if (seq === refreshSeq && !next.unchanged) OB.state = next;
     return OB.state;
   };
   OB.setToken = function (token, remember = true) { OB.token = token || null; try { if (token) localStorage.setItem('orbita_token', token); else localStorage.removeItem('orbita_token'); } catch { /* ignore */ } };
@@ -160,6 +164,22 @@
       }
     }
     return (task.custom || {})[field.key];
+  };
+  /** Значение поля по умолчанию для новой задачи; undefined — не задано или больше не подходит. */
+  OB.fieldDefault = function (field) {
+    const raw = field.default_value;
+    if (raw === null || raw === undefined || raw === '') return undefined;
+    const known = (v) => (field.options || []).some(o => String(o.value) === String(v));
+    if (field.type === 'number') { const n = Number(raw); return Number.isFinite(n) ? n : undefined; }
+    if (field.type === 'checkbox') return ['true', '1', 'on'].includes(String(raw));
+    if (field.type === 'user') return Number(raw) || undefined;
+    if (field.type === 'select') return known(raw) ? raw : undefined;
+    if (field.type === 'multiselect' || field.type === 'tags') {
+      let arr = null; try { arr = JSON.parse(raw); } catch { /* список через запятую */ }
+      if (!Array.isArray(arr)) arr = String(raw).split(',').map(x => x.trim()).filter(Boolean);
+      return field.type === 'tags' || arr.every(known) ? arr : undefined;
+    }
+    return raw;
   };
   OB.displayFieldValue = function (task, field) {
     const v = OB.fieldValue(task, field);
@@ -223,7 +243,7 @@
     document.body.classList.add('modal-open');
     if (!opts.drawer) {
       backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(); });
-      backdrop.querySelector('[data-close-modal]')?.addEventListener('click', () => close());
+      backdrop.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', () => close()));
     }
     if (opts.onMount) opts.onMount(backdrop, close);
     return { el: backdrop, dialog, close };
@@ -385,6 +405,6 @@
 
   // Global ESC closes top modal and handles custom handlers in views
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && OB.modalStack.length) { e.preventDefault(); OB.closeModal(); }
+    if (e.key === 'Escape' && OB.modalStack.length) { e.preventDefault(); const top = OB.modalStack[OB.modalStack.length - 1]; if (top.requestClose) top.requestClose(); else OB.closeModal(); }
   });
 })();

@@ -1,14 +1,18 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { HttpError, nowISO, cleanString } from './util.mjs';
+
+const scrypt = promisify(crypto.scrypt);
 
 export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
   return { salt, hash };
 }
 
-export function verifyPassword(password, salt, expectedHash) {
+// Асинхронно: scrypt занимает десятки миллисекунд и не должен останавливать остальные запросы.
+export async function verifyPassword(password, salt, expectedHash) {
   try {
-    const actual = crypto.scryptSync(String(password), salt, 64);
+    const actual = await scrypt(String(password), salt, 64);
     const expected = Buffer.from(expectedHash, 'hex');
     return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
   } catch { return false; }
@@ -47,6 +51,11 @@ export function revokeSession(db, token) {
   db.run('DELETE FROM sessions WHERE token_hash=?', h);
 }
 
+/** Завершает сеансы пользователя и сеансы, которые он открыл от имени других. */
+export function revokeUserSessions(db, userId) {
+  db.run('DELETE FROM sessions WHERE user_id=? OR impersonated_by=?', userId, userId);
+}
+
 export function authenticate(db, token) {
   if (!token) return null;
   const h = crypto.createHash('sha256').update(token).digest('hex');
@@ -54,6 +63,8 @@ export function authenticate(db, token) {
                       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash=?`, h);
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now() || !row.active) return null;
+  // Сеанс «от имени» действует, только пока его создатель остаётся активным администратором.
+  if (row.impersonated_by && !db.get("SELECT id FROM users WHERE id=? AND role='admin' AND active=1", row.impersonated_by)) return null;
   if (Date.now() - new Date(row.last_seen_at).getTime() > 5 * 60 * 1000) {
     try { db.run('UPDATE sessions SET last_seen_at=? WHERE id=?', nowISO(), row.session_id); } catch { /* ignore */ }
   }

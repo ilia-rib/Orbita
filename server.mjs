@@ -108,17 +108,21 @@ export async function startServer(options = {}) {
     }
   });
 
-  const tryListen = () => new Promise((resolve, reject) => {
-    const onError = (err) => {
-      if (err.code === 'EADDRINUSE' && options.port == null && port < (options.port ?? 4380) + 20) {
-        port++; server.listen(port, host); return;
-      }
-      reject(err);
-    };
+  const listen = () => new Promise((resolve, reject) => {
+    const onError = (err) => { server.off('listening', onListening); reject(err); };
+    const onListening = () => { server.off('error', onError); resolve(); };
     server.once('error', onError);
-    server.listen(port, host, () => { server.off('error', onError); resolve(); });
+    server.once('listening', onListening);
+    server.listen(port, host);
   });
-  try { await tryListen(); } catch (err) { db.close(); throw err; }
+  // Порт по умолчанию занят — пробуем следующие. Явно заданный порт не меняем.
+  const lastPort = options.port == null ? port + 20 : port;
+  for (;;) {
+    try { await listen(); break; } catch (err) {
+      if (err.code === 'EADDRINUSE' && port < lastPort) { port++; continue; }
+      db.close(); throw err;
+    }
+  }
   const actualPort = server.address().port;
   const localUrl = `http://127.0.0.1:${actualPort}`;
   const lanUrls = host === '0.0.0.0' || host === '::' ? networkAddresses().map(ip => `http://${ip}:${actualPort}`) : [`http://${host}:${actualPort}`];
@@ -144,6 +148,8 @@ function openBrowser(url) {
 import { spawn } from 'node:child_process';
 function require_spawn(cmd, args) {
   const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  // Ошибка запуска приходит событием: без обработчика она остановила бы сервер.
+  child.on('error', (e) => console.warn('Не удалось открыть браузер автоматически:', e.message));
   child.unref();
   return child;
 }
@@ -155,6 +161,10 @@ if (isMain) {
     console.log(`${APP_NAME} ${VERSION} — офлайн-таск-менеджер для локальной сети.
 Использование: node server.mjs [--port 4380] [--host 0.0.0.0] [--data-dir ./data] [--open|--no-open]`);
     process.exit(0);
+  }
+  if (args.port !== undefined && !(Number.isInteger(args.port) && args.port >= 0 && args.port <= 65535)) {
+    console.error('Некорректный порт: укажите число от 0 до 65535.');
+    process.exit(1);
   }
   startServer({ port: args.port, host: args.host, dataDir: args.dataDir }).then((srv) => {
     console.log(`\n  ${APP_NAME} ${VERSION} — офлайн-таск-менеджер`);

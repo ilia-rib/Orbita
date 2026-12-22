@@ -52,7 +52,9 @@ export function requireString(value, label, { min = 1, max = 200 } = {}) {
 export function optionalDate(value, label = 'Дата') {
   if (value == null || value === '') return null;
   const s = String(value).slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s + 'T00:00:00Z'))) {
+  const parsed = new Date(s + 'T00:00:00Z');
+  // Date молча превращает 30 февраля в 2 марта, поэтому сверяем дату после разбора.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== s) {
     throw new HttpError(400, `Некорректная дата в поле «${label}»`);
   }
   return s;

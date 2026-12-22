@@ -1,6 +1,7 @@
 import { nowISO, cleanString, parseJson, HttpError } from './util.mjs';
-import { buildState } from './api.mjs';
-import { audit } from './db.mjs';
+import { buildState, taskOut, MAX_SYNC_BODY } from './api.mjs';
+import { canAccessProject } from './auth.mjs';
+import { audit, getMeta } from './db.mjs';
 
 export const SYNC_FORMAT = 'orbita-usb-sync';
 export const SYNC_VERSION = 1;
@@ -18,7 +19,7 @@ function norm(value) {
 function same(a, b) { return norm(a) === norm(b); }
 
 export function serverPackage(db, user, deviceId = 'android') {
-  const state = buildState(db, user);
+  const state = buildState(db, user, { fullHistory: true });
   const notes = db.all('SELECT * FROM notes WHERE user_id=? ORDER BY updated_at DESC', user.id).map(n => ({ ...n, pinned: !!n.pinned }));
   const events = db.all('SELECT * FROM events WHERE user_id=? ORDER BY start_at', user.id).map(e => ({ ...e, all_day: !!e.all_day }));
   const cursorRow = db.get('SELECT COALESCE(MAX(seq),0) AS c FROM change_log');
@@ -30,6 +31,7 @@ export function serverPackage(db, user, deviceId = 'android') {
     userId: user.id,
     username: user.username,
     deviceId: cleanString(deviceId, 80).replace(/[^a-zA-Z0-9_.-]/g, '_') || 'android',
+    serverId: getMeta(db, 'instance_id'),
     generatedAt: ts,
     serverCursor: cursorRow?.c || 0,
     data: {
@@ -49,6 +51,8 @@ export function serverPackage(db, user, deviceId = 'android') {
       history: state.history,
     },
   };
+  // Какие записи этого устройства уже есть на сервере: телефон узнаёт их даже по обычному снимку.
+  pkg.mappings = Object.fromEntries(db.all('SELECT client_id, server_id FROM usb_external_ids WHERE user_id=? AND device_id=?', user.id, pkg.deviceId).map(r => [r.client_id, r.server_id]));
   return pkg;
 }
 
@@ -76,9 +80,10 @@ export function registerSync(api, { db }) {
     if (pkg.version !== SYNC_VERSION) throw new HttpError(400, 'Версия формата синхронизации не поддерживается');
     if (pkg.kind !== 'changes') throw new HttpError(400, 'Ожидался пакет изменений с Android-устройства');
     if (Number(pkg.userId) !== Number(ctx.user.id)) throw new HttpError(403, 'Пакет создан для другого пользователя. Войдите под тем же логином, что и на Android.');
+    if (pkg.serverId && pkg.serverId !== getMeta(db, 'instance_id')) throw new HttpError(409, 'Пакет создан для другой базы «Орбиты». Импортируйте его на том компьютере, с которого загружали данные на телефон.');
     const deviceId = cleanString(pkg.deviceId || 'android', 80).replace(/[^a-zA-Z0-9_.-]/g, '_') || 'android';
     const changes = pkg.changes && typeof pkg.changes === 'object' ? pkg.changes : {};
-    const result = { applied: 0, created: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], mappings: {}, processedAt: nowISO() };
+    const result = { applied: 0, created: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], mappings: {}, exportId: cleanString(pkg.exportId, 100) || null, processedAt: nowISO() };
     const mappings = result.mappings;
 
     const saveMapping = (clientId, entity, serverId) => {
@@ -93,8 +98,16 @@ export function registerSync(api, { db }) {
       return db.get('SELECT server_id FROM usb_external_ids WHERE user_id=? AND device_id=? AND client_id=? AND entity=?', ctx.user.id, deviceId, String(clientId), entity)?.server_id || null;
     };
 
+    // Запись может ссылаться на задачу, созданную на телефоне в этом же пакете.
+    const resolveTaskId = (item, taskId) => {
+      if (!item.task_client_id) return taskId;
+      const id = getMapping(item.task_client_id, 'task');
+      if (!id) throw new HttpError(400, 'Связанная задача с телефона не принята сервером');
+      return id;
+    };
+
     // ---------- tasks ----------
-    for (const item of Array.isArray(changes.tasks) ? changes.tasks.slice(0, 5000) : []) {
+    for (const item of Array.isArray(changes.tasks) ? changes.tasks : []) {
       try {
         if (!item || typeof item !== 'object') continue;
         const clientId = item.client_id || item.local_id || null;
@@ -127,14 +140,23 @@ export function registerSync(api, { db }) {
           result.deleted++; result.applied++;
           continue;
         }
-        const state = buildState(db, ctx.user);
-        const current = state.tasks.find(t => t.id === id);
+        const current = canAccessProject(db, ctx.user, task.project_id) ? taskOut(task) : null;
         if (!current) { result.errors.push({ entity: 'task', id, message: 'Нет доступа к задаче' }); continue; }
         const base = item.base && typeof item.base === 'object' ? item.base : {};
         const values = item.values && typeof item.values === 'object' ? item.values : {};
         const patch = {};
         for (const key of TASK_KEYS) {
           if (!(key in values)) continue;
+          if (key === 'custom') {
+            // Собственные поля сравниваются по отдельности, а не всем набором сразу.
+            const b = base.custom || {}, v = values.custom || {}, c = current.custom || {};
+            for (const k of Object.keys(v)) {
+              if (same(b[k], v[k])) continue;
+              if (same(c[k], b[k]) || same(c[k], v[k])) (patch.custom ||= {})[k] = v[k];
+              else result.conflicts.push({ entity: 'task', id, key: task.key, field: `custom.${k}`, base: b[k] ?? null, server: c[k] ?? null, client: v[k] ?? null, message: 'Поле изменено и на сервере, и на Android — сохранена версия сервера' });
+            }
+            continue;
+          }
           if (same(base[key], values[key])) continue;
           if (same(current[key], base[key]) || same(current[key], values[key])) patch[key] = values[key];
           else result.conflicts.push({ entity: 'task', id, key: task.key, field: key, base: base[key] ?? null, server: current[key] ?? null, client: values[key] ?? null, message: 'Поле изменено и на сервере, и на Android — сохранена версия сервера' });
@@ -149,7 +171,7 @@ export function registerSync(api, { db }) {
     }
 
     // ---------- notes ----------
-    for (const item of Array.isArray(changes.notes) ? changes.notes.slice(0, 2000) : []) {
+    for (const item of Array.isArray(changes.notes) ? changes.notes : []) {
       try {
         if (!item || typeof item !== 'object') continue;
         const clientId = item.client_id || item.local_id || null;
@@ -160,6 +182,7 @@ export function registerSync(api, { db }) {
           if (mapped) { saveMapping(clientId, 'note', mapped); result.skipped++; continue; }
           const values = { ...(item.values || {}) };
           for (const k of ['id', 'user_id', 'created_at', 'updated_at']) delete values[k];
+          values.task_id = resolveTaskId(item, values.task_id);
           const created = invoke('POST', '/api/notes', values, {}, ctx.user, deviceId);
           saveMapping(clientId, 'note', created.id);
           result.created++; result.applied++;
@@ -179,7 +202,8 @@ export function registerSync(api, { db }) {
           continue;
         }
         const base = item.base && typeof item.base === 'object' ? item.base : {};
-        const values = item.values && typeof item.values === 'object' ? item.values : {};
+        const values = item.values && typeof item.values === 'object' ? { ...item.values } : {};
+        if (item.task_client_id) values.task_id = resolveTaskId(item, values.task_id);
         const current = { ...note, pinned: !!note.pinned };
         const patch = {};
         for (const key of NOTE_KEYS) {
@@ -194,7 +218,7 @@ export function registerSync(api, { db }) {
     }
 
     // ---------- events ----------
-    for (const item of Array.isArray(changes.events) ? changes.events.slice(0, 2000) : []) {
+    for (const item of Array.isArray(changes.events) ? changes.events : []) {
       try {
         if (!item || typeof item !== 'object') continue;
         const clientId = item.client_id || item.local_id || null;
@@ -238,6 +262,27 @@ export function registerSync(api, { db }) {
       } catch (e) { result.errors.push({ entity: 'event', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
     }
 
+    // ---------- comments ----------
+    for (const item of Array.isArray(changes.comments) ? changes.comments : []) {
+      try {
+        if (!item || typeof item !== 'object') continue;
+        if (item.operation === 'delete') {
+          // Комментарий могли уже удалить на компьютере — это не ошибка.
+          if (!db.get('SELECT id FROM comments WHERE id=?', Number(item.id))) { result.skipped++; continue; }
+          invoke('DELETE', '/api/comments/:id', {}, { id: String(item.id) }, ctx.user, deviceId);
+          result.deleted++; result.applied++;
+          continue;
+        }
+        const clientId = item.client_id;
+        if (!clientId) continue;
+        const mapped = getMapping(clientId, 'comment');
+        if (mapped) { saveMapping(clientId, 'comment', mapped); result.skipped++; continue; }
+        const created = invoke('POST', '/api/tasks/:id/comments', { body: item.values?.body }, { id: String(resolveTaskId(item, item.task_id)) }, ctx.user, deviceId);
+        saveMapping(clientId, 'comment', created.id);
+        result.created++; result.applied++;
+      } catch (e) { result.errors.push({ entity: 'comment', id: item?.id ?? item?.client_id ?? null, message: e?.message || String(e) }); }
+    }
+
     const response = serverPackage(db, ctx.user, deviceId);
     response.result = result;
     db.run(`INSERT INTO usb_cursors (user_id,device_id,cursor,last_sync_at) VALUES (?,?,?,?)
@@ -245,5 +290,5 @@ export function registerSync(api, { db }) {
       ctx.user.id, deviceId, response.serverCursor, nowISO());
     audit(db, ctx.user.id, 'usb_import', 'sync', deviceId, JSON.stringify({ applied: result.applied, created: result.created, conflicts: result.conflicts.length, errors: result.errors.length }));
     return response;
-  });
+  }, { maxBytes: MAX_SYNC_BODY });
 }

@@ -6,6 +6,12 @@
   const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
+  const COLLECTIONS = [
+    { name: 'tasks', entity: 'task', keys: TASK_KEYS },
+    { name: 'notes', entity: 'note', keys: NOTE_KEYS },
+    { name: 'events', entity: 'event', keys: EVENT_KEYS },
+  ];
+  const MAX_EXPORTS = 5;
   let db = null;
   let state = null;
 
@@ -21,18 +27,154 @@
     catch (e) { throw new OB.ApiError('Не удалось сохранить данные на устройстве: недостаточно места в локальном хранилище браузера.', 507); }
   }
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (!raw) return false; db = JSON.parse(raw); if (!db || !db.state || !db.identity) return false; state = db.state; return true; } catch { return false; }
+    try { const raw = localStorage.getItem(KEY); if (!raw) return false; db = JSON.parse(raw); if (!db || !db.state || !db.identity) return false; state = db.state; upgradeClientIds(); return true; } catch { return false; }
+  }
+  // crypto.randomUUID недоступен на страницах content://, поэтому есть запасной вариант.
+  function uuid() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+  function clientIdOf(entity, item) { return item._clientId || (item._clientId = `local-${entity}-${Math.abs(item.id)}`); }
+  // Прежние версии нумеровали записи (local-task-1), и номера повторялись на разных телефонах.
+  // Менять ID безопасно, только если запись ещё не выгружалась: иначе сервер создаст дубль.
+  function upgradeClientIds() {
+    if (db.lastExportAt || db.clientIdsUpgraded) return;
+    for (const { name, entity } of COLLECTIONS) for (const x of state[name]) if (x.id < 0) x._clientId = `local-${entity}-${uuid()}`;
+    db.clientIdsUpgraded = true;
   }
   function nextLocalId() { db.nextLocalId = (db.nextLocalId || 0) - 1; return db.nextLocalId; }
   function newPickTask(t) { const shallow = { ...t, custom: t.custom || {} }; return pick(shallow, TASK_KEYS); }
   function newPickNote(n) { return pick(n, NOTE_KEYS); }
   function newPickEvent(e) { return pick(e, EVENT_KEYS); }
-  function rebuildBase() {
-    db.base = { tasks: {}, notes: {}, events: {}, taskUpdatedAt: {}, noteUpdatedAt: {}, eventUpdatedAt: {} };
-    for (const t of state.tasks) { db.base.tasks[t.id] = newPickTask(t); db.base.taskUpdatedAt[t.id] = t.updated_at; }
-    for (const n of state.notes) { db.base.notes[n.id] = newPickNote(n); db.base.noteUpdatedAt[n.id] = n.updated_at; }
-    for (const e of state.events) { db.base.events[e.id] = newPickEvent(e); db.base.eventUpdatedAt[e.id] = e.updated_at; }
-    db.deleted = { tasks: [], notes: [], events: [] };
+  function makeBase(st) {
+    const base = { tasks: {}, notes: {}, events: {}, taskUpdatedAt: {}, noteUpdatedAt: {}, eventUpdatedAt: {} };
+    for (const t of st.tasks) { base.tasks[t.id] = newPickTask(t); base.taskUpdatedAt[t.id] = t.updated_at; }
+    for (const n of st.notes) { base.notes[n.id] = newPickNote(n); base.noteUpdatedAt[n.id] = n.updated_at; }
+    for (const e of st.events) { base.events[e.id] = newPickEvent(e); base.eventUpdatedAt[e.id] = e.updated_at; }
+    return base;
+  }
+  function emptyDeleted() { return { tasks: [], notes: [], events: [], comments: [] }; }
+  /** Запоминает удаление. Для новой записи — только если она уже попала в выгруженный пакет. */
+  function trackDeletion(name, item, updatedAt) {
+    const list = db.deleted[name] || (db.deleted[name] = []);
+    if (item.id > 0) list.push({ id: item.id, base_updated_at: updatedAt || null });
+    else if (item._clientId && (db.exports || []).some(e => (e.changes[name] || []).some(x => x.client_id === item._clientId))) list.push({ client_id: item._clientId });
+  }
+  function countChanges(pkg) { return Object.values(pkg.changes).reduce((n, list) => n + list.length, 0); }
+
+  /**
+   * Переносит на новый снимок всё, что сервер ещё не обработал.
+   * Правки из пакета, на который пришёл ответ, считаются решёнными сервером; остальные остаются неотправленными.
+   */
+  function carryOver(prev, next, pkg) {
+    const report = { kept: 0, dropped: [] };
+    const from = prev.state, to = next.state, prevBase = prev.base || {}, exportsList = prev.exports || [];
+    const result = pkg.result || null;
+    const acked = result ? (result.exportId ? exportsList.find(e => e.id === result.exportId) : exportsList[exportsList.length - 1]) || null : null;
+    const errored = new Set(((result && result.errors) || []).map(e => `${e.entity}:${e.id}`));
+    const mappings = { ...(pkg.mappings || {}), ...((result && result.mappings) || {}) };
+    const taskIds = new Map(); // временный ID задачи → серверный
+    const keptTasks = new Set();
+    const exportedCreate = (name, cid) => { for (const e of acked ? [acked] : exportsList) { const x = (e.changes[name] || []).find(i => i.client_id === cid); if (x) return x; } return null; };
+    const removeTask = (id) => { to.comments = to.comments.filter(c => c.task_id !== id); to.history = to.history.filter(h => h.task_id !== id); };
+    const copySideFields = (target, item, key) => {
+      if (key === 'status_id') target.completed_at = item.completed_at;
+      if (key === 'assignee_id') target.assigned_at = item.assigned_at;
+      if (key === 'status_id' || key === 'assignee_id') refreshTaskAuto(target);
+    };
+    const remapTask = (id) => (id < 0 ? (taskIds.get(id) ?? (keptTasks.has(id) ? id : null)) : id);
+
+    for (const { name, entity, keys } of COLLECTIONS) {
+      const base = next.base[name], ackedItems = (acked && acked.changes[name]) || [];
+      for (const item of from[name]) {
+        const cur = pick({ ...item, custom: item.custom || {} }, keys);
+        if (name === 'notes' && cur.task_id < 0) cur.task_id = remapTask(cur.task_id);
+        const label = item.title || item.key || '';
+        if (item.id < 0) {
+          const cid = clientIdOf(entity, item), serverId = mappings[cid];
+          if (serverId) {
+            if (name === 'tasks') taskIds.set(item.id, serverId);
+            const target = to[name].find(x => x.id === serverId); if (!target) continue;
+            // Запись уже на сервере; переносим только то, что изменили после выгрузки.
+            const sent = exportedCreate(name, cid); if (!sent) continue;
+            let changed = false;
+            for (const k of keys) {
+              if (k === 'task_id' && sent.values[k] < 0) continue;
+              if (same(cur[k], sent.values[k]) || same(cur[k], target[k])) continue;
+              target[k] = clone(cur[k]); if (name === 'tasks') copySideFields(target, item, k); changed = true;
+            }
+            if (changed) report.kept++;
+            continue;
+          }
+          const copy = { ...clone(item), ...(name === 'notes' ? { task_id: cur.task_id } : {}) };
+          if (name === 'tasks') {
+            const project = to.projects.find(p => p.id === item.project_id), statuses = to.statuses.filter(s => s.project_id === item.project_id);
+            if (!project || !statuses.length) { report.dropped.push(label); continue; }
+            if (!statuses.some(s => s.id === item.status_id)) copy.status_id = statuses.sort((a, b) => a.position - b.position || a.id - b.id)[0].id;
+            // Номер, занятый на телефоне, мог достаться другой задаче на сервере.
+            copy.number = project.next_task_number; copy.key = `${project.key}-${copy.number}`; project.next_task_number++;
+            keptTasks.add(item.id);
+          }
+          to[name].push(copy); report.kept++;
+          continue;
+        }
+        const old = (prevBase[name] || {})[item.id]; if (!old) continue;
+        const sent = ackedItems.find(x => x.id === item.id && x.operation !== 'delete' && !errored.has(`${entity}:${item.id}`));
+        const target = to[name].find(x => x.id === item.id);
+        // Опорное значение: то, о котором сервер уже знает от этого телефона.
+        const ref = (o, s, b) => (s !== undefined && !same(s, b) ? s : o);
+        let changed = false;
+        for (const k of keys) {
+          if (k === 'custom') {
+            const oc = old.custom || {}, cc = cur.custom || {}, sc = (sent && sent.values.custom) || {}, bc = (sent && sent.base.custom) || {};
+            for (const ck of Object.keys(cc)) {
+              const r = ref(oc[ck], sc[ck], bc[ck]);
+              if (same(cc[ck], r)) continue;
+              if (!target) { changed = true; continue; }
+              if (same(target.custom[ck], cc[ck])) continue;
+              target.custom[ck] = clone(cc[ck]); base[item.id].custom[ck] = r === undefined ? null : clone(r); changed = true;
+            }
+            continue;
+          }
+          const r = ref(old[k], sent ? sent.values[k] : undefined, sent ? sent.base[k] : undefined);
+          if (same(cur[k], r)) continue;
+          if (!target) { changed = true; continue; }
+          if (same(target[k], cur[k])) continue;
+          target[k] = clone(cur[k]); base[item.id][k] = r === undefined ? null : clone(r); changed = true;
+          if (name === 'tasks') copySideFields(target, item, k);
+        }
+        if (changed && target) report.kept++;
+        else if (changed) report.dropped.push(label);
+      }
+      for (const d of (prev.deleted && prev.deleted[name]) || []) {
+        if (d.client_id && !mappings[d.client_id]) { next.deleted[name].push(d); continue; }
+        if (d.id && ackedItems.some(x => x.id === d.id && x.operation === 'delete')) continue; // решение уже принял сервер
+        const id = d.id || mappings[d.client_id]; const idx = to[name].findIndex(x => x.id === id); if (idx < 0) continue;
+        next.deleted[name].push({ id, base_updated_at: d.id ? d.base_updated_at : to[name][idx].updated_at });
+        to[name].splice(idx, 1); if (name === 'tasks') removeTask(id);
+        report.kept++;
+      }
+    }
+
+    for (const c of from.comments) {
+      if (c.id > 0 || mappings[clientIdOf('comment', c)]) continue;
+      const taskId = remapTask(c.task_id);
+      if (!taskId || !to.tasks.some(t => t.id === taskId)) { report.dropped.push('комментарий: ' + c.body.slice(0, 60)); continue; }
+      to.comments.push({ ...clone(c), task_id: taskId }); report.kept++;
+    }
+    const ackedComments = (acked && acked.changes.comments) || [];
+    for (const d of (prev.deleted && prev.deleted.comments) || []) {
+      if (d.client_id && !mappings[d.client_id]) { next.deleted.comments.push(d); continue; }
+      if (d.id && ackedComments.some(x => x.id === d.id)) continue;
+      const id = d.id || mappings[d.client_id]; const idx = to.comments.findIndex(x => x.id === id); if (idx < 0) continue;
+      to.comments.splice(idx, 1); next.deleted.comments.push({ id, base_updated_at: null }); report.kept++;
+    }
+    to.history = from.history.filter(h => keptTasks.has(h.task_id)).concat(to.history);
+    // Ответ мог прийти на более ранний пакет: более поздние выгрузки ещё могут быть обработаны.
+    next.exports = acked ? exportsList.slice(exportsList.indexOf(acked) + 1) : exportsList;
+    return report;
   }
 
   const offline = OB.offline = {
@@ -41,12 +183,12 @@
     getInfo() {
       if (!db) return { loaded: false };
       let cnt = 0;
-      try { const pkg = offline.exportChanges(); cnt = pkg.changes.tasks.length + pkg.changes.notes.length + pkg.changes.events.length; } catch { /* ignore */ }
+      try { const pkg = offline.exportChanges(); cnt = countChanges(pkg); } catch { /* ignore */ }
       return { loaded: true, identity: db.identity, pending: cnt, lastImportAt: db.identity.importedAt, lastExportAt: db.lastExportAt, lastResult: db.lastResult || null, baseUpdatedAt: db.base?.taskUpdatedAt || {} };
     },
-    pendingCount() { try { const p = offline.exportChanges(); return p.changes.tasks.length + p.changes.notes.length + p.changes.events.length; } catch { return 0; } },
+    pendingCount() { try { return countChanges(offline.exportChanges()); } catch { return 0; } },
     reset() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } db = null; state = null; },
-    importSnapshot(pkg) {
+    importSnapshot(pkg, { discard = false } = {}) {
       if (!pkg || pkg.format !== FORMAT) throw err('Это не файл синхронизации «Орбиты». Выберите файл .orbitasync, созданный в Windows-версии.');
       if (pkg.version !== VERSION) throw err('Версия файла синхронизации не поддерживается этой версией приложения.');
       if (pkg.kind !== 'snapshot') throw err('Нужен файл-снимок с компьютера (snapshot), а не пакет изменений.');
@@ -54,51 +196,69 @@
       if (!Array.isArray(d.tasks) || !Array.isArray(d.users) || !Array.isArray(d.projects)) throw err('Файл синхронизации повреждён: отсутствуют обязательные данные.');
       const me = d.users.find(u => u.id === Number(pkg.userId));
       if (!me) throw err('В файле не найден пользователь, для которого он создан.');
+      // Правки можно перенести только на снимок той же базы и того же пользователя.
+      const prev = db;
+      const sameOwner = !!prev && prev.identity.userId === Number(pkg.userId) && (!prev.identity.serverId || !pkg.serverId || prev.identity.serverId === pkg.serverId);
+      if (prev && !sameOwner && !discard && offline.pendingCount()) throw err('Файл относится к другому пользователю или другой базе, а на телефоне есть неотправленные изменения.', 409);
       const prevLocal = db && db.state ? { dashboards: db.state.dashboards || [], reports: db.state.reports || [] } : { dashboards: [], reports: [] };
-      const newState = {
+      const newState = clone({
         server: { name: 'Орбита', version: '1.0.0', now: now(), offline: true },
         me: { ...me, impersonated_by: null },
         users: d.users || [], departments: d.departments || [], department_members: d.department_members || [],
         projects: d.projects || [], project_members: d.project_members || [], statuses: d.statuses || [], fields: d.fields || [],
         tasks: d.tasks || [], comments: d.comments || [], history: d.history || [], boards: d.boards || [], sprints: d.sprints || [],
         dashboards: prevLocal.dashboards || [], reports: prevLocal.reports || [], notes: d.notes || [], events: d.events || [],
-      };
+      });
       const oldNext = db ? (db.nextLocalId || 0) : 0;
-      db = { format: FORMAT, version: VERSION, identity: { userId: Number(pkg.userId), username: pkg.username || me.username, deviceId: pkg.deviceId || 'android', serverCursor: Number(pkg.serverCursor) || 0, importedAt: now() }, state: newState, lastExportAt: null, lastResult: pkg.result || null, nextLocalId: oldNext };
-      state = newState; rebuildBase(); save(); OB.state = state;
-      return { state, result: pkg.result || null };
+      const next = { format: FORMAT, version: VERSION, identity: { userId: Number(pkg.userId), username: pkg.username || me.username, deviceId: pkg.deviceId || 'android', serverId: pkg.serverId || null, serverCursor: Number(pkg.serverCursor) || 0, importedAt: now() }, state: newState, lastExportAt: null, lastResult: pkg.result || null, nextLocalId: oldNext, deleted: emptyDeleted(), exports: [], clientIdsUpgraded: true };
+      next.base = makeBase(newState);
+      const report = sameOwner && !discard ? carryOver(prev, next, pkg) : { kept: 0, dropped: [] };
+      db = next; state = newState;
+      // Если снимок не поместился в память телефона, продолжаем работать с прежними данными.
+      try { save(); } catch (e) { db = prev; state = prev ? prev.state : null; throw e; }
+      OB.state = state;
+      return { state, result: pkg.result || null, kept: report.kept, dropped: report.dropped };
     },
     exportChanges() {
       if (!db || !state) throw err('Нет загруженных данных для экспорта.');
       const pkg = {
         format: FORMAT, version: VERSION, kind: 'changes', userId: db.identity.userId, username: db.identity.username,
-        deviceId: db.identity.deviceId, generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { tasks: [], notes: [], events: [] },
+        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { tasks: [], notes: [], events: [], comments: [] },
       };
+      const taskRef = (id) => { const t = id < 0 ? state.tasks.find(x => x.id === id) : null; return t ? { task_client_id: clientIdOf('task', t) } : {}; };
       const base = db.base || { tasks: {}, notes: {}, events: {} };
       for (const t of state.tasks) {
         if (t.id < 0) {
           const values = newPickTask(t); values.project_id = t.project_id;
-          pkg.changes.tasks.push({ client_id: t._clientId || ('local-task-' + Math.abs(t.id)), values });
+          pkg.changes.tasks.push({ client_id: clientIdOf('task', t), values });
         } else {
           const b = base.tasks[t.id]; if (!b) continue; const cur = newPickTask(t);
           let changed = false; for (const k of TASK_KEYS) if (!same(b[k], cur[k])) { changed = true; break; }
           if (changed) pkg.changes.tasks.push({ id: t.id, base: b, values: cur, base_updated_at: base.taskUpdatedAt?.[t.id] || null });
         }
       }
-      for (const d of (db.deleted?.tasks || [])) pkg.changes.tasks.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
+      for (const d of (db.deleted?.tasks || [])) if (d.id) pkg.changes.tasks.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
       for (const n of state.notes) {
-        if (n.id < 0) pkg.changes.notes.push({ client_id: n._clientId || ('local-note-' + Math.abs(n.id)), values: newPickNote(n) });
-        else { const b = base.notes[n.id]; if (!b) continue; const cur = newPickNote(n); let changed = false; for (const k of NOTE_KEYS) if (!same(b[k], cur[k])) { changed = true; break; } if (changed) pkg.changes.notes.push({ id: n.id, base: b, values: cur, base_updated_at: base.noteUpdatedAt?.[n.id] || null }); }
+        if (n.id < 0) pkg.changes.notes.push({ client_id: clientIdOf('note', n), values: newPickNote(n), ...taskRef(n.task_id) });
+        else { const b = base.notes[n.id]; if (!b) continue; const cur = newPickNote(n); let changed = false; for (const k of NOTE_KEYS) if (!same(b[k], cur[k])) { changed = true; break; } if (changed) pkg.changes.notes.push({ id: n.id, base: b, values: cur, base_updated_at: base.noteUpdatedAt?.[n.id] || null, ...taskRef(n.task_id) }); }
       }
-      for (const d of (db.deleted?.notes || [])) pkg.changes.notes.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
+      for (const d of (db.deleted?.notes || [])) if (d.id) pkg.changes.notes.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
       for (const e of state.events) {
-        if (e.id < 0) pkg.changes.events.push({ client_id: e._clientId || ('local-event-' + Math.abs(e.id)), values: newPickEvent(e) });
+        if (e.id < 0) pkg.changes.events.push({ client_id: clientIdOf('event', e), values: newPickEvent(e) });
         else { const b = base.events[e.id]; if (!b) continue; const cur = newPickEvent(e); let changed = false; for (const k of EVENT_KEYS) if (!same(b[k], cur[k])) { changed = true; break; } if (changed) pkg.changes.events.push({ id: e.id, base: b, values: cur, base_updated_at: base.eventUpdatedAt?.[e.id] || null }); }
       }
-      for (const d of (db.deleted?.events || [])) pkg.changes.events.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
-      return pkg;
+      for (const d of (db.deleted?.events || [])) if (d.id) pkg.changes.events.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
+      for (const c of state.comments) if (c.id < 0) pkg.changes.comments.push({ client_id: clientIdOf('comment', c), task_id: c.task_id, ...taskRef(c.task_id), values: { body: c.body } });
+      for (const d of (db.deleted?.comments || [])) if (d.id) pkg.changes.comments.push({ id: d.id, operation: 'delete' });
+      return clone(pkg);
     },
-    markExported() { if (db) { db.lastExportAt = now(); save(); } },
+    /** Запоминает выгруженный пакет, чтобы отличить в ответе уже обработанные правки от более поздних. */
+    markExported(pkg) {
+      if (!db) return;
+      db.lastExportAt = now();
+      if (pkg) db.exports = [...(db.exports || []), { id: pkg.exportId, changes: pkg.changes }].slice(-MAX_EXPORTS);
+      save();
+    },
   };
 
   // ---------- offline HTTP-like request layer ----------
@@ -113,6 +273,11 @@
     return out;
   }
 
+  function withDefaults(pid, custom) {
+    for (const f of OB.projectFields(pid)) if (!f.builtin && !(f.key in custom)) { const v = OB.fieldDefault(f); if (v !== undefined) custom[f.key] = v; }
+    return custom;
+  }
+
   function createTask(body) {
     const pid = Number(body.project_id); const p = state.projects.find(x => x.id === pid); if (!p) throw err('Проект не найден');
     const title = String(body.title || '').trim(); if (!title) throw err('Поле «Название задачи» обязательно');
@@ -122,11 +287,11 @@
     const ts = now(); const numNext = (p.next_task_number || (Math.max(0, ...state.tasks.filter(t => t.project_id === pid).map(t => t.number || 0)) + 1)); p.next_task_number = numNext + 1; p.updated_at = ts;
     const id = nextLocalId(); const assignee = num(body.assignee_id); const done = s.category === 'done';
     const task = {
-      id, _clientId: 'local-task-' + Math.abs(id), project_id: pid, number: numNext, key: `${p.key}-${numNext}`, title, description: String(body.description || ''),
+      id, _clientId: 'local-task-' + uuid(), project_id: pid, number: numNext, key: `${p.key}-${numNext}`, title, description: String(body.description || ''),
       status_id: s.id, priority: ['low', 'normal', 'high', 'critical'].includes(body.priority) ? body.priority : 'normal', assignee_id: assignee, reporter_id: state.me.id,
-      start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: body.actual_date || (done ? ts.slice(0, 10) : null),
+      start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: body.actual_date || (done ? today() : null),
       assigned_at: assignee ? ts : null, completed_at: done ? ts : null, estimate_minutes: Number(body.estimate_minutes) || 0, spent_minutes: Number(body.spent_minutes) || 0,
-      tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: cleanCustomForTask(pid, body.custom),
+      tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: withDefaults(pid, cleanCustomForTask(pid, body.custom)),
       position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === s.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, created_at: ts, updated_at: ts,
       auto_elapsed_minutes: null,
     };
@@ -143,7 +308,7 @@
     if (b.status_id !== undefined) {
       const ns = state.statuses.find(s => s.id === Number(b.status_id) && s.project_id === t.project_id); if (!ns) throw err('Статус не принадлежит проекту');
       const os = state.statuses.find(s => s.id === t.status_id); set('status_id', ns.id);
-      if (ns.category === 'done' && os?.category !== 'done') { t.completed_at = ts; historyPush(id, 'completed_at', null, ts); if (!t.actual_date) { t.actual_date = ts.slice(0, 10); historyPush(id, 'actual_date', null, t.actual_date); } }
+      if (ns.category === 'done' && os?.category !== 'done') { t.completed_at = ts; historyPush(id, 'completed_at', null, ts); if (!t.actual_date) { t.actual_date = today(); historyPush(id, 'actual_date', null, t.actual_date); } }
       if (ns.category !== 'done' && os?.category === 'done') { historyPush(id, 'completed_at', t.completed_at, null); t.completed_at = null; }
     }
     if (b.priority !== undefined) { if (!OB.PRIORITIES[b.priority]) throw err('Некорректный приоритет'); set('priority', b.priority); }
@@ -162,12 +327,13 @@
     const t = requireTask(id); if (t.reporter_id !== state.me.id) throw err('Удалить задачу может её автор, руководитель проекта или администратор', 403);
     const idx = findIndex(state.tasks, id); const removed = state.tasks[idx];
     state.tasks.splice(idx, 1); state.comments = state.comments.filter(c => c.task_id !== t.id); state.history = state.history.filter(h => h.task_id !== t.id);
-    if (removed.id > 0) { db.deleted.tasks.push({ id: removed.id, base_updated_at: db.base.taskUpdatedAt?.[removed.id] || null }); }
+    trackDeletion('tasks', removed, db.base.taskUpdatedAt?.[removed.id]);
+    if (removed.id < 0) for (const n of state.notes) if (n.task_id === removed.id) n.task_id = null;
     save(); return { ok: true };
   }
   function createNote(b) {
     const title = String(b.title || '').trim(); if (!title) throw err('Поле «Заголовок заметки» обязательно'); const ts = now(); const id = nextLocalId();
-    const n = { id, _clientId: 'local-note-' + Math.abs(id), user_id: state.me.id, task_id: num(b.task_id), title, body: String(b.body || ''), color: b.color || '#fff7d6', pinned: !!b.pinned, event_at: b.event_at || null, created_at: ts, updated_at: ts };
+    const n = { id, _clientId: 'local-note-' + uuid(), user_id: state.me.id, task_id: num(b.task_id), title, body: String(b.body || ''), color: b.color || '#fff7d6', pinned: !!b.pinned, event_at: b.event_at || null, created_at: ts, updated_at: ts };
     state.notes.unshift(n); save(); return { id };
   }
   function patchNote(id, b) {
@@ -179,11 +345,11 @@
   }
   function deleteNote(id) {
     const idx = state.notes.findIndex(x => x.id === Number(id)); if (idx < 0) throw err('Заметка не найдена', 404); const n = state.notes[idx]; state.notes.splice(idx, 1);
-    if (n.id > 0) db.deleted.notes.push({ id: n.id, base_updated_at: db.base.noteUpdatedAt?.[n.id] || null }); save(); return { ok: true };
+    trackDeletion('notes', n, db.base.noteUpdatedAt?.[n.id]); save(); return { ok: true };
   }
   function createEvent(b) {
     const title = String(b.title || '').trim(); if (!title) throw err('Укажите название события'); if (!b.start_at) throw err('Укажите дату и время события'); const ts = now(); const id = nextLocalId();
-    const e = { id, _clientId: 'local-event-' + Math.abs(id), user_id: state.me.id, title, description: String(b.description || ''), location: String(b.location || ''), start_at: b.start_at, end_at: b.end_at || null, all_day: !!b.all_day, color: b.color || '#0d9488', created_at: ts, updated_at: ts };
+    const e = { id, _clientId: 'local-event-' + uuid(), user_id: state.me.id, title, description: String(b.description || ''), location: String(b.location || ''), start_at: b.start_at, end_at: b.end_at || null, all_day: !!b.all_day, color: b.color || '#0d9488', created_at: ts, updated_at: ts };
     state.events.push(e); save(); return { id };
   }
   function patchEvent(id, b) {
@@ -194,7 +360,7 @@
   }
   function deleteEvent(id) {
     const idx = state.events.findIndex(x => x.id === Number(id)); if (idx < 0) throw err('Событие не найдено', 404); const e = state.events[idx]; state.events.splice(idx, 1);
-    if (e.id > 0) db.deleted.events.push({ id: e.id, base_updated_at: db.base.eventUpdatedAt?.[e.id] || null }); save(); return { ok: true };
+    trackDeletion('events', e, db.base.eventUpdatedAt?.[e.id]); save(); return { ok: true };
   }
 
   offline.request = async function (method, path, body) {
@@ -203,6 +369,7 @@
     const route = (re, fn) => { const match = path.match(re); if (!match) return undefined; return fn(...match.slice(1)); };
     let result;
     if (m === 'GET' && path === '/api/state') result = state;
+    else if (m === 'GET') result = route(/^\/api\/tasks\/(-?\d+)\/history$/, id => ({ history: state.history.filter(h => h.task_id === Number(id)) }));
     else if (m === 'POST' && path === '/api/auth/logout') result = { ok: true };
     else if (m === 'POST') {
       if (path === '/api/tasks') result = createTask(body || {});
@@ -210,7 +377,7 @@
       else if (path === '/api/events') result = createEvent(body || {});
       else if (path === '/api/dashboards') { const id = nextLocalId(); state.dashboards.push({ id, owner_id: state.me.id, name: String(body.name || 'Моя панель'), shared: false, widgets: clone(body.widgets || []), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else if (path === '/api/reports') { const id = nextLocalId(); state.reports.push({ id, owner_id: state.me.id, name: String(body.name || 'Отчёт'), shared: false, config: clone(body.config || {}), created_at: ts, updated_at: ts }); save(); result = { id }; }
-      else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
+      else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, _clientId: 'local-comment-' + uuid(), task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'PATCH') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => patchTask(Number(id), body || {}));
@@ -221,7 +388,7 @@
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'DELETE') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => deleteTask(Number(id)));
-      if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); state.comments.splice(idx, 1); save(); return { ok: true }; });
+      if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); const [removed] = state.comments.splice(idx, 1); trackDeletion('comments', removed); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => deleteNote(Number(id)));
       if (result === undefined) result = route(/^\/api\/events\/(-?\d+)$/, id => deleteEvent(Number(id)));
       if (result === undefined) result = route(/^\/api\/dashboards\/(-?\d+)$/, id => { const i = state.dashboards.findIndex(x => x.id === Number(id)); if (i < 0) throw err('Панель не найдена', 404); state.dashboards.splice(i, 1); save(); return { ok: true }; });

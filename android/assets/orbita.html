@@ -940,9 +940,13 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     }
     return data;
   };
+  let refreshSeq = 0;
   OB.refresh = async function () {
     if (OB.mode === 'offline') { OB.state = OB.offline.getState(); return OB.state; }
-    OB.state = await OB.api('GET', '/api/state');
+    // Ответы могут прийти не по порядку: применяем только ответ на самый поздний запрос.
+    const seq = ++refreshSeq; const since = OB.state && OB.state.version;
+    const next = await OB.api('GET', '/api/state' + (since ? '?since=' + encodeURIComponent(since) : ''));
+    if (seq === refreshSeq && !next.unchanged) OB.state = next;
     return OB.state;
   };
   OB.setToken = function (token, remember = true) { OB.token = token || null; try { if (token) localStorage.setItem('orbita_token', token); else localStorage.removeItem('orbita_token'); } catch { /* ignore */ } };
@@ -1000,6 +1004,22 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       }
     }
     return (task.custom || {})[field.key];
+  };
+  /** Значение поля по умолчанию для новой задачи; undefined — не задано или больше не подходит. */
+  OB.fieldDefault = function (field) {
+    const raw = field.default_value;
+    if (raw === null || raw === undefined || raw === '') return undefined;
+    const known = (v) => (field.options || []).some(o => String(o.value) === String(v));
+    if (field.type === 'number') { const n = Number(raw); return Number.isFinite(n) ? n : undefined; }
+    if (field.type === 'checkbox') return ['true', '1', 'on'].includes(String(raw));
+    if (field.type === 'user') return Number(raw) || undefined;
+    if (field.type === 'select') return known(raw) ? raw : undefined;
+    if (field.type === 'multiselect' || field.type === 'tags') {
+      let arr = null; try { arr = JSON.parse(raw); } catch { /* список через запятую */ }
+      if (!Array.isArray(arr)) arr = String(raw).split(',').map(x => x.trim()).filter(Boolean);
+      return field.type === 'tags' || arr.every(known) ? arr : undefined;
+    }
+    return raw;
   };
   OB.displayFieldValue = function (task, field) {
     const v = OB.fieldValue(task, field);
@@ -1063,7 +1083,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     document.body.classList.add('modal-open');
     if (!opts.drawer) {
       backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(); });
-      backdrop.querySelector('[data-close-modal]')?.addEventListener('click', () => close());
+      backdrop.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', () => close()));
     }
     if (opts.onMount) opts.onMount(backdrop, close);
     return { el: backdrop, dialog, close };
@@ -1225,7 +1245,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 
   // Global ESC closes top modal and handles custom handlers in views
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && OB.modalStack.length) { e.preventDefault(); OB.closeModal(); }
+    if (e.key === 'Escape' && OB.modalStack.length) { e.preventDefault(); const top = OB.modalStack[OB.modalStack.length - 1]; if (top.requestClose) top.requestClose(); else OB.closeModal(); }
   });
 })();
 
@@ -1325,12 +1345,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     }
     const v = (task.custom || {})[field.key];
     if (v !== undefined) return v;
-    if (field.default_value !== null && field.default_value !== undefined && field.default_value !== '') {
-      if (field.type === 'number') { const n = Number(field.default_value); return Number.isFinite(n) ? n : null; }
-      if (field.type === 'checkbox') return field.default_value === 'true' || field.default_value === '1';
-      if (field.type === 'multiselect' || field.type === 'tags') { try { const a = JSON.parse(field.default_value); return Array.isArray(a) ? a : String(field.default_value).split(',').map(x => x.trim()).filter(Boolean); } catch { return String(field.default_value).split(',').map(x => x.trim()).filter(Boolean); } }
-      return field.default_value;
-    }
+    // Значение по умолчанию подставляется только в новую задачу: у существующей показываем то, что есть в базе.
+    if (!task.id) { const d = OB.fieldDefault(field); if (d !== undefined) return d; }
     if (field.type === 'multiselect' || field.type === 'tags') return [];
     if (field.type === 'checkbox') return false;
     return '';
@@ -1369,7 +1385,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (opts.url) descParts.push(`Открыть в Орбите: ${opts.url}`);
     return OB.makeICS([{ uid: `orbita-task-${task.id}@local`, title, description: descParts.join('\n'), date: task.due_date || task.start_date || OB.today(), allDay: true, alarm: true }], { calName: 'Орбита — задачи' });
   };
-  OB.eventToICS = function (event) { return OB.makeICS([{ uid: `orbita-event-${event.id}@local`, title: event.title, description: event.description || '', location: event.location || '', date: event.start_at, end: event.end_at, allDay: false, alarm: false }], { calName: 'Орбита — события' }); };
+  OB.eventToICS = function (event) { return OB.makeICS([{ uid: `orbita-event-${event.id}@local`, title: event.title, description: event.description || '', location: event.location || '', date: event.start_at, end: event.end_at, allDay: !!event.all_day, alarm: false }], { calName: 'Орбита — события' }); };
   OB.downloadTaskICS = function (task) {
     if (OB.native && OB.native.available) {
       OB.native.addWithPicker('task', task).then(cal => OB.success(`Задача добавлена в календарь «${cal.displayName}»`)).catch(e => OB.error(e));
@@ -1386,34 +1402,49 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   function openTaskDrawer(taskId, opts = {}) {
     const firstTask = OB.task(taskId);
     if (!firstTask) { OB.toast('Задача не найдена — возможно, она была удалена', 'error'); return; }
-    OB.refresh().then(() => { if (!OB.modalStack.length || OB.modalStack[OB.modalStack.length - 1].kind === 'task') { /* re-read below */ } }).catch(() => {});
     let activeTab = opts.tab || 'details';
     let dirty = false;
     let closingAfterSave = false;
+    // Правки сравниваются с тем, что пользователь видел в форме, а не с состоянием, обновлённым в фоне.
+    let baseTask = null, detailsEl = null, titleDraft = '', commentDraft = '';
+    let fullHistory = null;
+    const snapshot = (t) => JSON.parse(JSON.stringify(t));
     const ref = OB.openModal({
       drawer: true, raw: true, title: 'Задача', onClose: () => { opts.onChanged && opts.onChanged(); OB.rerender && OB.rerender(); },
     });
     ref.kind = 'task';
-    if (OB.modalStack.length) OB.modalStack[OB.modalStack.length - 1].kind = 'task';
+    { const entry = OB.modalStack.find(x => x.el === ref.el); if (entry) { entry.kind = 'task'; entry.requestClose = closeDrawer; } }
 
     function getTask() { return OB.task(taskId) || firstTask; }
     function closeDrawer() {
-      if (dirty && !closingAfterSave) {
-        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; ref.close(); } });
+      if ((dirty || commentDraft.trim()) && !closingAfterSave) {
+        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; commentDraft = ''; ref.close(); } });
       } else ref.close();
     }
 
     function render() {
-      const task = getTask();
       if (!document.body.contains(ref.el)) return;
-      ref.dialog.innerHTML = buildDrawerHTML(task, activeTab);
+      if (!dirty) { baseTask = snapshot(getTask()); detailsEl = null; }
+      ref.dialog.innerHTML = buildDrawerHTML(dirty ? baseTask : getTask(), activeTab);
+      if (dirty) {
+        ref.dialog.querySelector('[data-role="title"]').value = titleDraft;
+        // Возвращаем ту же форму с несохранёнными правками.
+        if (activeTab === 'details' && detailsEl) ref.dialog.querySelector('.drawer-body').replaceWith(detailsEl);
+      }
+      if (activeTab === 'details') detailsEl = ref.dialog.querySelector('.drawer-body');
+      const commentInput = ref.dialog.querySelector('[data-role="comment-input"]'); if (commentInput) commentInput.value = commentDraft;
       bind();
+      if (dirty) markDirty();
+    }
+
+    async function loadHistory() {
+      try { const r = await OB.api('GET', `/api/tasks/${taskId}/history`); fullHistory = r.history; if (activeTab === 'history') render(); } catch { /* останется краткая история из общего состояния */ }
     }
 
     function buildDrawerHTML(task, tab) {
       const project = OB.project(task.project_id); const status = OB.status(task.status_id);
       const comments = OB.state.comments.filter(c => c.task_id === task.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
-      const history = OB.state.history.filter(h => h.task_id === task.id);
+      const history = fullHistory || OB.state.history.filter(h => h.task_id === task.id);
       const typeField = OB.projectFields(task.project_id).find(f => f.builtin && f.key === 'type');
       const typeOpt = typeField ? (typeField.options || []).find(o => o.value === task.type) : null;
       const { left, right } = makeTaskLayout(OB.state, task);
@@ -1479,7 +1510,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 
     function canEdit(task) { return OB.mode !== 'offline' || true; }
 
-    function markDirty() { dirty = true; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
+    function markDirty() { dirty = true; const t = ref.dialog.querySelector('[data-role="title"]'); if (t) titleDraft = t.value; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
 
     function bind() {
       const el = ref.dialog;
@@ -1490,10 +1521,10 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         autosize(); titleEl.addEventListener('input', () => { autosize(); markDirty(); });
         titleEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } });
       }
-      el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; dirty = false; render(); });
+      el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; render(); if (activeTab === 'history') loadHistory(); });
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
-      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
-      el.querySelector('[data-role="save-task"]')?.addEventListener('click', save);
+      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
+      el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
       el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
       el.querySelector('[data-open-project-settings]')?.addEventListener('click', () => { OB.rerender && OB.rerender(); dirty = false; ref.close(); location.hash = '#/projects?settings=' + task.project_id; });
@@ -1506,41 +1537,50 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       });
     }
 
-    async function save() {
-      const el = ref.dialog; const task = getTask();
+    async function save({ overwrite = false } = {}) {
+      const el = ref.dialog; const task = baseTask;
+      // Форма остаётся доступной, даже если открыта другая вкладка.
+      const form = detailsEl || el;
       const fields = OB.projectFields(task.project_id);
-      const patch = {};
+      const patch = {}, base = {};
       const titleEl = el.querySelector('[data-role="title"]');
-      if (titleEl && titleEl.value.trim() !== task.title && titleEl.value.trim()) patch.title = titleEl.value.trim();
-      const customChanges = {};
+      if (titleEl && titleEl.value.trim() !== task.title && titleEl.value.trim()) { patch.title = titleEl.value.trim(); base.title = task.title; }
+      const customChanges = {}, customBase = {};
       for (const f of fields) {
         if (!f.visible || f.type === 'computed') continue;
         if (f.builtin && f.key === 'title') continue;
-        const read = readControl(el, f);
+        const read = readControl(form, f);
         if (read === undefined) continue;
         if (f.builtin) {
           const keyMap = { description: 'description', status: 'status_id', assignee: 'assignee_id', priority: 'priority', type: 'type', start_date: 'start_date', due_date: 'due_date', planned_date: 'planned_date', actual_date: 'actual_date', estimate_minutes: 'estimate_minutes', spent_minutes: 'spent_minutes', tags: 'tags' };
           const serverKey = keyMap[f.key] || f.key;
           const old = taskValue(task, f);
-          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) patch[serverKey] = serverKey === 'tags' ? (read || []) : read;
+          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) { patch[serverKey] = serverKey === 'tags' ? (read || []) : read; base[serverKey] = old; }
         } else {
           const old = taskValue(task, f);
-          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) customChanges[f.key] = read;
+          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) { customChanges[f.key] = read; customBase[f.key] = (task.custom || {})[f.key] ?? null; }
         }
       }
-      if (Object.keys(customChanges).length) patch.custom = customChanges;
+      if (Object.keys(customChanges).length) { patch.custom = customChanges; base.custom = customBase; }
       if (!Object.keys(patch).length) { dirty = false; OB.toast('Изменений нет'); return; }
       const btn = el.querySelector('[data-role="save-task"]'); if (btn) { btn.disabled = true; btn.innerHTML = 'Сохраняем…'; }
       try {
-        await OB.api('PATCH', '/api/tasks/' + task.id, patch);
-        await OB.refresh(); dirty = false; render(); OB.success('Задача сохранена'); OB.rerender && OB.rerender();
-      } catch (e) { OB.error(e); if (btn) { btn.disabled = false; btn.innerHTML = OB.icon('save', 15) + ' Сохранить'; } }
+        await OB.api('PATCH', '/api/tasks/' + task.id, overwrite ? patch : { ...patch, base });
+        dirty = false; fullHistory = null; await OB.refresh(); render(); if (activeTab === 'history') loadHistory(); OB.success('Задача сохранена'); OB.rerender && OB.rerender();
+      } catch (e) {
+        if (btn) { btn.disabled = false; btn.innerHTML = OB.icon('save', 15) + ' Сохранить'; }
+        const conflicts = e.status === 409 && e.details && e.details.conflicts;
+        if (!conflicts) { OB.error(e); return; }
+        const list = conflicts.map(c => { const cur = typeof c.current === 'object' && c.current !== null ? JSON.stringify(c.current) : c.current; return `<li><b>${esc(OB.labelsForHistory(c.field, task, task.project_id))}</b>: сейчас в базе «${esc(OB.formatHistoryValue(c.field, cur, task.project_id))}»</li>`; }).join('');
+        const ok = await OB.confirm({ title: 'Задачу изменил другой пользователь', html: `Пока карточка была открыта, эти поля изменились:<ul style="margin:8px 0;padding-left:18px">${list}</ul>Заменить их вашими значениями? При отмене ваши правки останутся в форме.`, confirmText: 'Заменить моими' });
+        if (ok) await save({ overwrite: true });
+      }
     }
 
     async function addComment() {
       const ta = ref.dialog.querySelector('[data-role="comment-input"]'); if (!ta) return;
       const body = ta.value.trim(); if (!body) { ta.focus(); return; }
-      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
+      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); commentDraft = ''; fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
       catch (e) { OB.error(e); }
     }
 
@@ -1548,11 +1588,13 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       const task = getTask();
       const ok = await OB.confirm({ title: 'Удалить задачу?', html: `Задача <b>${esc(task.key)} — ${esc(task.title)}</b> будет удалена вместе с комментариями и историей. Это действие нельзя отменить.`, confirmText: 'Удалить задачу' });
       if (!ok) return;
-      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
+      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; commentDraft = ''; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
       catch (e) { OB.error(e); }
     }
 
     render();
+    OB.refresh().then(() => { if (!dirty && !commentDraft && OB.task(taskId) && OB.task(taskId).updated_at !== baseTask.updated_at) render(); }).catch(() => {});
+    if (activeTab === 'history') loadHistory();
   }
 
   function openCreateTask(opts = {}) {
@@ -2162,6 +2204,12 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     void ref;
   }
 
+  /** Переставляет элемент и записывает порядок всего списка: позиции могли быть любыми. */
+  async function moveItem(kind, list, idx, other) {
+    const items = list.slice(); [items[idx], items[other]] = [items[other], items[idx]];
+    for (let i = 0; i < items.length; i++) { const position = (i + 1) * 10; if (Number(items[i].position) !== position) await OB.api('PATCH', `/api/${kind}/${items[i].id}`, { position }); }
+  }
+
   function openProjectSettings(projectId) {
     const p = OB.project(projectId); if (!p) { OB.toast('Проект не найден', 'error'); return; }
     if (!OB.canManage(projectId)) { OB.toast('Недостаточно прав для настройки проекта', 'error'); return; }
@@ -2262,7 +2310,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         });
         body.querySelectorAll('[data-field-up],[data-field-down]').forEach(b => b.onclick = async () => {
           const fields = OB.projectFields(p.id); const id = Number(b.dataset.fieldUp || b.dataset.fieldDown); const idx = fields.findIndex(f => f.id === id); const other = idx + (b.dataset.fieldUp ? -1 : 1); if (other < 0 || other >= fields.length) return;
-          try { await OB.api('PATCH', '/api/fields/' + fields[idx].id, { position: (other + 1) * 10 + 5 }); await OB.api('PATCH', '/api/fields/' + fields[other].id, { position: (idx + 1) * 10 + 5 }); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
+          try { await moveItem('fields', fields, idx, other); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         });
       } else if (tab === 'statuses') {
         body.querySelector('[data-add-status]').onclick = () => openStatusEditor(p.id, null, () => { rerenderAll(); draw(); });
@@ -2274,7 +2322,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         });
         body.querySelectorAll('[data-status-up],[data-status-down]').forEach(b => b.onclick = async () => {
           const statuses = OB.projectStatuses(p.id); const id = Number(b.dataset.statusUp || b.dataset.statusDown); const idx = statuses.findIndex(s => s.id === id); const other = idx + (b.dataset.statusUp ? -1 : 1); if (other < 0 || other >= statuses.length) return;
-          try { await OB.api('PATCH', '/api/statuses/' + statuses[idx].id, { position: (other + 2) * 10 + 5 }); await OB.api('PATCH', '/api/statuses/' + statuses[other].id, { position: (idx + 2) * 10 + 5 }); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
+          try { await moveItem('statuses', statuses, idx, other); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         });
       } else {
         body.querySelector('[data-add-member]')?.addEventListener('click', async () => {
@@ -2309,7 +2357,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         <div class="field"><label>Ширина в карточке</label><select class="select" data-f-width>${OB.optionsHTML([{ value: 'half', label: 'Половина строки' }, { value: 'full', label: 'Во всю ширину' }], f ? f.width : 'half')}</select></div>
         <div class="field"><label>Описание / подсказка</label><input class="input" data-f-desc value="${OB.esc(f ? f.description : '')}" placeholder="Необязательно" maxlength="500"></div>
         <div class="field span-2"><div class="row wrap gap-16"><label class="checkbox"><input type="checkbox" data-f-required ${f && f.is_required ? 'checked' : ''}>Обязательное</label><label class="checkbox"><input type="checkbox" data-f-visible ${!f || f.visible ? 'checked' : ''}>Показывать в карточке</label><label class="checkbox"><input type="checkbox" data-f-card ${f && f.show_on_card ? 'checked' : ''}>Показывать на карточке доски</label></div></div>
-        ${!f ? `<div class="field span-2"><label>Значение по умолчанию</label><input class="input" data-f-default placeholder="Необязательно. Для списков укажите значение варианта."></div>` : ''}
+        ${!f || !f.builtin ? `<div class="field span-2"><label>Значение по умолчанию</label><input class="input" data-f-default value="${OB.esc(f ? f.default_value || '' : '')}" placeholder="Необязательно. Для списков укажите значение варианта."><span class="hint">Подставляется в новые задачи. Уже созданные задачи не меняются.</span></div>` : ''}
         </div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)"><button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-save-field>${OB.icon('save', 15)} ${f ? 'Сохранить поле' : 'Создать поле'}</button></div>`,
       onMount(el, close) {
@@ -2327,9 +2375,10 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
           }
           const body = { label, width: el.querySelector('[data-f-width]').value, description: el.querySelector('[data-f-desc]').value, is_required: required.checked, visible: visible.checked, show_on_card: card.checked };
           if (showOptions(type)) body.options = options;
+          const defaultInput = el.querySelector('[data-f-default]'); if (defaultInput) body.default_value = defaultInput.value;
           try {
             if (f) await OB.api('PATCH', '/api/fields/' + f.id, body);
-            else { body.project_id = projectId; body.type = type; body.default_value = el.querySelector('[data-f-default]').value; await OB.api('POST', '/api/fields', body); }
+            else { body.project_id = projectId; body.type = type; await OB.api('POST', '/api/fields', body); }
             await OB.refresh(); close(); OB.success(f ? 'Поле сохранено' : 'Поле добавлено'); onSaved && onSaved();
           } catch (e) { OB.error(e); }
         };
@@ -3358,14 +3407,30 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     root.querySelector('[data-action="redownload-response"]')?.addEventListener('click', () => { if (lastResponse) { const filename = `orbita-to-android-response-${me.username}-${stamp()}.orbitasync`; OB.download(filename, JSON.stringify(lastResponse, null, 2), 'application/json'); OB.success('Пакет-ответ сохранён'); } });
   }
 
+  /** Импорт на телефоне. Возвращает null, если пользователь отказался заменить чужие данные. */
+  OB.importOfflinePackage = async function (pkg) {
+    let res;
+    try { res = OB.offline.importSnapshot(pkg); }
+    catch (e) {
+      if (e.status !== 409) throw e;
+      const ok = await OB.confirm({ title: 'Заменить данные на телефоне?', html: `${OB.esc(e.message)} Неотправленных изменений: <b>${OB.offline.pendingCount()}</b>. Если продолжить, они будут удалены.`, confirmText: 'Удалить и импортировать' });
+      if (!ok) return null;
+      res = OB.offline.importSnapshot(pkg, { discard: true });
+    }
+    if (res.dropped.length) {
+      OB.openModal({ title: 'Часть изменений не перенесена', size: 'sm', body: `<div class="confirm-text">Этих записей больше нет в базе или у вас нет к ним доступа, поэтому правки с телефона применить не к чему:<ul style="margin:8px 0 0;padding-left:18px">${res.dropped.slice(0, 30).map(x => `<li>${OB.esc(x)}</li>`).join('')}</ul></div>`, footer: '<button class="btn btn-primary" data-close-modal>Понятно</button>', onMount(el, close) { el.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => close()); } });
+    }
+    return res;
+  };
+
   function offlineView(root) {
     const info = OB.offline.getInfo(); lastSummary = resultSummaryHTML(info.lastResult || lastSummaryResult(), 'Ответ компьютера после прошлой синхронизации');
     root.innerHTML = `
       <div class="page-head"><div><h1>USB-синхронизация</h1><div class="desc">Автономный режим Android. Обменивайтесь изменениями с основной базой на компьютере через USB-кабель, без интернета и локальной сети.</div></div></div>
-      ${info.pending ? `<div class="alert alert-warn mb-16">${OB.icon('alert', 17)}<div><b>Есть неотправленные изменения: ${info.pending}.</b> Выгрузите их в файл и перенесите на компьютер. До успешного импорта ответа не удаляйте локальные данные.</div></div>` : `<div class="alert alert-success mb-16">${OB.icon('check', 17)}<div><b>Все изменения переданы.</b> Если вы только что получили файл-ответ с компьютера, импортируйте его ниже.</div></div>`}
+      ${info.pending ? `<div class="alert alert-warn mb-16">${OB.icon('alert', 17)}<div><b>Есть неотправленные изменения: ${info.pending}.</b> Выгрузите их в файл и перенесите на компьютер. До импорта ответа с компьютера не очищайте локальные данные.</div></div>` : `<div class="alert alert-success mb-16">${OB.icon('check', 17)}<div><b>Неотправленных изменений нет.</b> Если вы только что получили файл-ответ с компьютера, импортируйте его ниже.</div></div>`}
       <div class="sync-flow" style="grid-template-columns:repeat(2,1fr)">
-        <div class="sync-step"><div class="num">1</div><h3>Импорт пакета с компьютера</h3><p>Скопируйте на телефон файл <b>orbita-to-android-…orbitasync</b> (или файл-ответ <b>orbita-to-android-response-…</b>) и выберите его здесь. Данные заменятся актуальной версией с компьютера.</p><button class="btn btn-primary btn-block" data-action="import-snapshot">${OB.icon('upload', 15)} Импортировать файл с компьютера</button></div>
-        <div class="sync-step"><div class="num">2</div><h3>Выгрузка изменений для компьютера</h3><p>После работы над задачами, заметками и событиями сохраните файл <b>orbita-from-android-…orbitasync</b>, скопируйте его на компьютер по USB и загрузите в Windows-версии в раздел «USB-синхронизация».</p><button class="btn btn-primary btn-block" data-action="export-changes" ${info.pending ? '' : 'disabled'}>${OB.icon('download', 15)} Выгрузить изменения (${info.pending || 0})</button></div>
+        <div class="sync-step"><div class="num">1</div><h3>Импорт пакета с компьютера</h3><p>Скопируйте на телефон файл <b>orbita-to-android-…orbitasync</b> (или файл-ответ <b>orbita-to-android-response-…</b>) и выберите его здесь. Данные обновятся, а правки, которые компьютер ещё не обработал, останутся на телефоне.</p><button class="btn btn-primary btn-block" data-action="import-snapshot">${OB.icon('upload', 15)} Импортировать файл с компьютера</button></div>
+        <div class="sync-step"><div class="num">2</div><h3>Выгрузка изменений для компьютера</h3><p>После работы над задачами, комментариями, заметками и событиями сохраните файл <b>orbita-from-android-…orbitasync</b>, скопируйте его на компьютер по USB и загрузите в Windows-версии в раздел «USB-синхронизация».</p><button class="btn btn-primary btn-block" data-action="export-changes" ${info.pending ? '' : 'disabled'}>${OB.icon('download', 15)} Выгрузить изменения (${info.pending || 0})</button></div>
       </div>
       <div data-role="sync-result">${lastSummary}</div>
       <div class="card card-pad mt-16"><div class="section-title mb-8">${OB.icon('usb', 16)} Параметры автономной копии</div><div class="kv"><span class="k">Пользователь</span><span class="v">${OB.esc(info.identity ? info.identity.username : '')}</span></div><div class="kv"><span class="k">Устройство</span><span class="v">${OB.esc(info.identity ? info.identity.deviceId : '')}</span></div><div class="kv"><span class="k">Последний импорт</span><span class="v">${info.lastImportAt ? OB.fmtDateTime(info.lastImportAt) : '—'}</span></div><div class="kv"><span class="k">Курсор сервера</span><span class="v">${info.identity ? info.identity.serverCursor : '—'}</span></div><div class="kv"><span class="k">Последняя выгрузка</span><span class="v">${info.lastExportAt ? OB.fmtDateTime(info.lastExportAt) : '—'}</span></div><div class="divider"></div><div class="row wrap"><button class="btn btn-sm" data-action="reimport">${OB.icon('refresh', 15)} Импортировать ещё один ответ</button><button class="btn btn-sm btn-danger-soft" data-action="reset-offline">${OB.icon('trash', 14)} Очистить данные на устройстве</button></div></div>
@@ -3377,7 +3442,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       try {
         const pkg = OB.offline.exportChanges(); const info2 = OB.offline.getInfo();
         const filename = `orbita-from-android-${info2.identity.username}-${stamp()}.orbitasync`;
-        OB.download(filename, JSON.stringify(pkg, null, 2), 'application/json'); OB.offline.markExported(); OB.success('Файл изменений сохранён: ' + filename); offlineView(root);
+        OB.download(filename, JSON.stringify(pkg, null, 2), 'application/json'); OB.offline.markExported(pkg); OB.success('Файл изменений сохранён: ' + filename); offlineView(root);
       } catch (e) { OB.error(e); }
     };
     root.querySelector('[data-action="reset-offline"]').onclick = async () => {
@@ -3388,21 +3453,16 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   function lastSummaryResult() { return null; }
 
   async function importSnapshotOnAndroid(root) {
-    const pending = OB.offline.pendingCount();
-    if (pending) {
-      const ok = await OB.confirm({ title: 'Импортировать файл с компьютера?', html: `На телефоне есть неотправленные изменения: <b>${pending}</b>. Если в полученном файле нет ответа компьютера на них, локальные правки будут потеряны. Сначала выгрузите изменения и обработайте их на компьютере. Продолжить импорт и заменить локальные данные?`, confirmText: 'Импортировать и заменить', danger: true });
-      if (!ok) return;
-    }
     const file = await OB.pickFile('.orbitasync,.json,application/json'); if (!file) return;
     try {
       const text = await OB.readFile(file); let pkg;
       try { pkg = JSON.parse(text); } catch { throw new Error('Файл повреждён: это не корректный JSON.'); }
       const firstImport = !OB.state;
-      const res = OB.offline.importSnapshot(pkg);
+      const res = await OB.importOfflinePackage(pkg); if (!res) return;
       OB.state = OB.offline.getState();
       if (res.result) lastSummary = resultSummaryHTML(res.result, 'Ответ компьютера на изменения с Android');
       if (firstImport) { OB.success('Данные с компьютера загружены. Добро пожаловать в «Орбиту»!'); location.hash = '#/dashboard'; OB.bootFromOffline && OB.bootFromOffline(); return; }
-      OB.success('Данные с компьютера загружены'); offlineView(root);
+      OB.success(res.kept ? `Данные загружены. Неотправленных изменений сохранено: ${res.kept}` : 'Данные с компьютера загружены'); offlineView(root);
     } catch (e) { OB.error(e); }
   }
 
@@ -3423,6 +3483,12 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
+  const COLLECTIONS = [
+    { name: 'tasks', entity: 'task', keys: TASK_KEYS },
+    { name: 'notes', entity: 'note', keys: NOTE_KEYS },
+    { name: 'events', entity: 'event', keys: EVENT_KEYS },
+  ];
+  const MAX_EXPORTS = 5;
   let db = null;
   let state = null;
 
@@ -3438,18 +3504,154 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     catch (e) { throw new OB.ApiError('Не удалось сохранить данные на устройстве: недостаточно места в локальном хранилище браузера.', 507); }
   }
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (!raw) return false; db = JSON.parse(raw); if (!db || !db.state || !db.identity) return false; state = db.state; return true; } catch { return false; }
+    try { const raw = localStorage.getItem(KEY); if (!raw) return false; db = JSON.parse(raw); if (!db || !db.state || !db.identity) return false; state = db.state; upgradeClientIds(); return true; } catch { return false; }
+  }
+  // crypto.randomUUID недоступен на страницах content://, поэтому есть запасной вариант.
+  function uuid() {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    const h = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+  function clientIdOf(entity, item) { return item._clientId || (item._clientId = `local-${entity}-${Math.abs(item.id)}`); }
+  // Прежние версии нумеровали записи (local-task-1), и номера повторялись на разных телефонах.
+  // Менять ID безопасно, только если запись ещё не выгружалась: иначе сервер создаст дубль.
+  function upgradeClientIds() {
+    if (db.lastExportAt || db.clientIdsUpgraded) return;
+    for (const { name, entity } of COLLECTIONS) for (const x of state[name]) if (x.id < 0) x._clientId = `local-${entity}-${uuid()}`;
+    db.clientIdsUpgraded = true;
   }
   function nextLocalId() { db.nextLocalId = (db.nextLocalId || 0) - 1; return db.nextLocalId; }
   function newPickTask(t) { const shallow = { ...t, custom: t.custom || {} }; return pick(shallow, TASK_KEYS); }
   function newPickNote(n) { return pick(n, NOTE_KEYS); }
   function newPickEvent(e) { return pick(e, EVENT_KEYS); }
-  function rebuildBase() {
-    db.base = { tasks: {}, notes: {}, events: {}, taskUpdatedAt: {}, noteUpdatedAt: {}, eventUpdatedAt: {} };
-    for (const t of state.tasks) { db.base.tasks[t.id] = newPickTask(t); db.base.taskUpdatedAt[t.id] = t.updated_at; }
-    for (const n of state.notes) { db.base.notes[n.id] = newPickNote(n); db.base.noteUpdatedAt[n.id] = n.updated_at; }
-    for (const e of state.events) { db.base.events[e.id] = newPickEvent(e); db.base.eventUpdatedAt[e.id] = e.updated_at; }
-    db.deleted = { tasks: [], notes: [], events: [] };
+  function makeBase(st) {
+    const base = { tasks: {}, notes: {}, events: {}, taskUpdatedAt: {}, noteUpdatedAt: {}, eventUpdatedAt: {} };
+    for (const t of st.tasks) { base.tasks[t.id] = newPickTask(t); base.taskUpdatedAt[t.id] = t.updated_at; }
+    for (const n of st.notes) { base.notes[n.id] = newPickNote(n); base.noteUpdatedAt[n.id] = n.updated_at; }
+    for (const e of st.events) { base.events[e.id] = newPickEvent(e); base.eventUpdatedAt[e.id] = e.updated_at; }
+    return base;
+  }
+  function emptyDeleted() { return { tasks: [], notes: [], events: [], comments: [] }; }
+  /** Запоминает удаление. Для новой записи — только если она уже попала в выгруженный пакет. */
+  function trackDeletion(name, item, updatedAt) {
+    const list = db.deleted[name] || (db.deleted[name] = []);
+    if (item.id > 0) list.push({ id: item.id, base_updated_at: updatedAt || null });
+    else if (item._clientId && (db.exports || []).some(e => (e.changes[name] || []).some(x => x.client_id === item._clientId))) list.push({ client_id: item._clientId });
+  }
+  function countChanges(pkg) { return Object.values(pkg.changes).reduce((n, list) => n + list.length, 0); }
+
+  /**
+   * Переносит на новый снимок всё, что сервер ещё не обработал.
+   * Правки из пакета, на который пришёл ответ, считаются решёнными сервером; остальные остаются неотправленными.
+   */
+  function carryOver(prev, next, pkg) {
+    const report = { kept: 0, dropped: [] };
+    const from = prev.state, to = next.state, prevBase = prev.base || {}, exportsList = prev.exports || [];
+    const result = pkg.result || null;
+    const acked = result ? (result.exportId ? exportsList.find(e => e.id === result.exportId) : exportsList[exportsList.length - 1]) || null : null;
+    const errored = new Set(((result && result.errors) || []).map(e => `${e.entity}:${e.id}`));
+    const mappings = { ...(pkg.mappings || {}), ...((result && result.mappings) || {}) };
+    const taskIds = new Map(); // временный ID задачи → серверный
+    const keptTasks = new Set();
+    const exportedCreate = (name, cid) => { for (const e of acked ? [acked] : exportsList) { const x = (e.changes[name] || []).find(i => i.client_id === cid); if (x) return x; } return null; };
+    const removeTask = (id) => { to.comments = to.comments.filter(c => c.task_id !== id); to.history = to.history.filter(h => h.task_id !== id); };
+    const copySideFields = (target, item, key) => {
+      if (key === 'status_id') target.completed_at = item.completed_at;
+      if (key === 'assignee_id') target.assigned_at = item.assigned_at;
+      if (key === 'status_id' || key === 'assignee_id') refreshTaskAuto(target);
+    };
+    const remapTask = (id) => (id < 0 ? (taskIds.get(id) ?? (keptTasks.has(id) ? id : null)) : id);
+
+    for (const { name, entity, keys } of COLLECTIONS) {
+      const base = next.base[name], ackedItems = (acked && acked.changes[name]) || [];
+      for (const item of from[name]) {
+        const cur = pick({ ...item, custom: item.custom || {} }, keys);
+        if (name === 'notes' && cur.task_id < 0) cur.task_id = remapTask(cur.task_id);
+        const label = item.title || item.key || '';
+        if (item.id < 0) {
+          const cid = clientIdOf(entity, item), serverId = mappings[cid];
+          if (serverId) {
+            if (name === 'tasks') taskIds.set(item.id, serverId);
+            const target = to[name].find(x => x.id === serverId); if (!target) continue;
+            // Запись уже на сервере; переносим только то, что изменили после выгрузки.
+            const sent = exportedCreate(name, cid); if (!sent) continue;
+            let changed = false;
+            for (const k of keys) {
+              if (k === 'task_id' && sent.values[k] < 0) continue;
+              if (same(cur[k], sent.values[k]) || same(cur[k], target[k])) continue;
+              target[k] = clone(cur[k]); if (name === 'tasks') copySideFields(target, item, k); changed = true;
+            }
+            if (changed) report.kept++;
+            continue;
+          }
+          const copy = { ...clone(item), ...(name === 'notes' ? { task_id: cur.task_id } : {}) };
+          if (name === 'tasks') {
+            const project = to.projects.find(p => p.id === item.project_id), statuses = to.statuses.filter(s => s.project_id === item.project_id);
+            if (!project || !statuses.length) { report.dropped.push(label); continue; }
+            if (!statuses.some(s => s.id === item.status_id)) copy.status_id = statuses.sort((a, b) => a.position - b.position || a.id - b.id)[0].id;
+            // Номер, занятый на телефоне, мог достаться другой задаче на сервере.
+            copy.number = project.next_task_number; copy.key = `${project.key}-${copy.number}`; project.next_task_number++;
+            keptTasks.add(item.id);
+          }
+          to[name].push(copy); report.kept++;
+          continue;
+        }
+        const old = (prevBase[name] || {})[item.id]; if (!old) continue;
+        const sent = ackedItems.find(x => x.id === item.id && x.operation !== 'delete' && !errored.has(`${entity}:${item.id}`));
+        const target = to[name].find(x => x.id === item.id);
+        // Опорное значение: то, о котором сервер уже знает от этого телефона.
+        const ref = (o, s, b) => (s !== undefined && !same(s, b) ? s : o);
+        let changed = false;
+        for (const k of keys) {
+          if (k === 'custom') {
+            const oc = old.custom || {}, cc = cur.custom || {}, sc = (sent && sent.values.custom) || {}, bc = (sent && sent.base.custom) || {};
+            for (const ck of Object.keys(cc)) {
+              const r = ref(oc[ck], sc[ck], bc[ck]);
+              if (same(cc[ck], r)) continue;
+              if (!target) { changed = true; continue; }
+              if (same(target.custom[ck], cc[ck])) continue;
+              target.custom[ck] = clone(cc[ck]); base[item.id].custom[ck] = r === undefined ? null : clone(r); changed = true;
+            }
+            continue;
+          }
+          const r = ref(old[k], sent ? sent.values[k] : undefined, sent ? sent.base[k] : undefined);
+          if (same(cur[k], r)) continue;
+          if (!target) { changed = true; continue; }
+          if (same(target[k], cur[k])) continue;
+          target[k] = clone(cur[k]); base[item.id][k] = r === undefined ? null : clone(r); changed = true;
+          if (name === 'tasks') copySideFields(target, item, k);
+        }
+        if (changed && target) report.kept++;
+        else if (changed) report.dropped.push(label);
+      }
+      for (const d of (prev.deleted && prev.deleted[name]) || []) {
+        if (d.client_id && !mappings[d.client_id]) { next.deleted[name].push(d); continue; }
+        if (d.id && ackedItems.some(x => x.id === d.id && x.operation === 'delete')) continue; // решение уже принял сервер
+        const id = d.id || mappings[d.client_id]; const idx = to[name].findIndex(x => x.id === id); if (idx < 0) continue;
+        next.deleted[name].push({ id, base_updated_at: d.id ? d.base_updated_at : to[name][idx].updated_at });
+        to[name].splice(idx, 1); if (name === 'tasks') removeTask(id);
+        report.kept++;
+      }
+    }
+
+    for (const c of from.comments) {
+      if (c.id > 0 || mappings[clientIdOf('comment', c)]) continue;
+      const taskId = remapTask(c.task_id);
+      if (!taskId || !to.tasks.some(t => t.id === taskId)) { report.dropped.push('комментарий: ' + c.body.slice(0, 60)); continue; }
+      to.comments.push({ ...clone(c), task_id: taskId }); report.kept++;
+    }
+    const ackedComments = (acked && acked.changes.comments) || [];
+    for (const d of (prev.deleted && prev.deleted.comments) || []) {
+      if (d.client_id && !mappings[d.client_id]) { next.deleted.comments.push(d); continue; }
+      if (d.id && ackedComments.some(x => x.id === d.id)) continue;
+      const id = d.id || mappings[d.client_id]; const idx = to.comments.findIndex(x => x.id === id); if (idx < 0) continue;
+      to.comments.splice(idx, 1); next.deleted.comments.push({ id, base_updated_at: null }); report.kept++;
+    }
+    to.history = from.history.filter(h => keptTasks.has(h.task_id)).concat(to.history);
+    // Ответ мог прийти на более ранний пакет: более поздние выгрузки ещё могут быть обработаны.
+    next.exports = acked ? exportsList.slice(exportsList.indexOf(acked) + 1) : exportsList;
+    return report;
   }
 
   const offline = OB.offline = {
@@ -3458,12 +3660,12 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     getInfo() {
       if (!db) return { loaded: false };
       let cnt = 0;
-      try { const pkg = offline.exportChanges(); cnt = pkg.changes.tasks.length + pkg.changes.notes.length + pkg.changes.events.length; } catch { /* ignore */ }
+      try { const pkg = offline.exportChanges(); cnt = countChanges(pkg); } catch { /* ignore */ }
       return { loaded: true, identity: db.identity, pending: cnt, lastImportAt: db.identity.importedAt, lastExportAt: db.lastExportAt, lastResult: db.lastResult || null, baseUpdatedAt: db.base?.taskUpdatedAt || {} };
     },
-    pendingCount() { try { const p = offline.exportChanges(); return p.changes.tasks.length + p.changes.notes.length + p.changes.events.length; } catch { return 0; } },
+    pendingCount() { try { return countChanges(offline.exportChanges()); } catch { return 0; } },
     reset() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } db = null; state = null; },
-    importSnapshot(pkg) {
+    importSnapshot(pkg, { discard = false } = {}) {
       if (!pkg || pkg.format !== FORMAT) throw err('Это не файл синхронизации «Орбиты». Выберите файл .orbitasync, созданный в Windows-версии.');
       if (pkg.version !== VERSION) throw err('Версия файла синхронизации не поддерживается этой версией приложения.');
       if (pkg.kind !== 'snapshot') throw err('Нужен файл-снимок с компьютера (snapshot), а не пакет изменений.');
@@ -3471,51 +3673,69 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       if (!Array.isArray(d.tasks) || !Array.isArray(d.users) || !Array.isArray(d.projects)) throw err('Файл синхронизации повреждён: отсутствуют обязательные данные.');
       const me = d.users.find(u => u.id === Number(pkg.userId));
       if (!me) throw err('В файле не найден пользователь, для которого он создан.');
+      // Правки можно перенести только на снимок той же базы и того же пользователя.
+      const prev = db;
+      const sameOwner = !!prev && prev.identity.userId === Number(pkg.userId) && (!prev.identity.serverId || !pkg.serverId || prev.identity.serverId === pkg.serverId);
+      if (prev && !sameOwner && !discard && offline.pendingCount()) throw err('Файл относится к другому пользователю или другой базе, а на телефоне есть неотправленные изменения.', 409);
       const prevLocal = db && db.state ? { dashboards: db.state.dashboards || [], reports: db.state.reports || [] } : { dashboards: [], reports: [] };
-      const newState = {
+      const newState = clone({
         server: { name: 'Орбита', version: '1.0.0', now: now(), offline: true },
         me: { ...me, impersonated_by: null },
         users: d.users || [], departments: d.departments || [], department_members: d.department_members || [],
         projects: d.projects || [], project_members: d.project_members || [], statuses: d.statuses || [], fields: d.fields || [],
         tasks: d.tasks || [], comments: d.comments || [], history: d.history || [], boards: d.boards || [], sprints: d.sprints || [],
         dashboards: prevLocal.dashboards || [], reports: prevLocal.reports || [], notes: d.notes || [], events: d.events || [],
-      };
+      });
       const oldNext = db ? (db.nextLocalId || 0) : 0;
-      db = { format: FORMAT, version: VERSION, identity: { userId: Number(pkg.userId), username: pkg.username || me.username, deviceId: pkg.deviceId || 'android', serverCursor: Number(pkg.serverCursor) || 0, importedAt: now() }, state: newState, lastExportAt: null, lastResult: pkg.result || null, nextLocalId: oldNext };
-      state = newState; rebuildBase(); save(); OB.state = state;
-      return { state, result: pkg.result || null };
+      const next = { format: FORMAT, version: VERSION, identity: { userId: Number(pkg.userId), username: pkg.username || me.username, deviceId: pkg.deviceId || 'android', serverId: pkg.serverId || null, serverCursor: Number(pkg.serverCursor) || 0, importedAt: now() }, state: newState, lastExportAt: null, lastResult: pkg.result || null, nextLocalId: oldNext, deleted: emptyDeleted(), exports: [], clientIdsUpgraded: true };
+      next.base = makeBase(newState);
+      const report = sameOwner && !discard ? carryOver(prev, next, pkg) : { kept: 0, dropped: [] };
+      db = next; state = newState;
+      // Если снимок не поместился в память телефона, продолжаем работать с прежними данными.
+      try { save(); } catch (e) { db = prev; state = prev ? prev.state : null; throw e; }
+      OB.state = state;
+      return { state, result: pkg.result || null, kept: report.kept, dropped: report.dropped };
     },
     exportChanges() {
       if (!db || !state) throw err('Нет загруженных данных для экспорта.');
       const pkg = {
         format: FORMAT, version: VERSION, kind: 'changes', userId: db.identity.userId, username: db.identity.username,
-        deviceId: db.identity.deviceId, generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { tasks: [], notes: [], events: [] },
+        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { tasks: [], notes: [], events: [], comments: [] },
       };
+      const taskRef = (id) => { const t = id < 0 ? state.tasks.find(x => x.id === id) : null; return t ? { task_client_id: clientIdOf('task', t) } : {}; };
       const base = db.base || { tasks: {}, notes: {}, events: {} };
       for (const t of state.tasks) {
         if (t.id < 0) {
           const values = newPickTask(t); values.project_id = t.project_id;
-          pkg.changes.tasks.push({ client_id: t._clientId || ('local-task-' + Math.abs(t.id)), values });
+          pkg.changes.tasks.push({ client_id: clientIdOf('task', t), values });
         } else {
           const b = base.tasks[t.id]; if (!b) continue; const cur = newPickTask(t);
           let changed = false; for (const k of TASK_KEYS) if (!same(b[k], cur[k])) { changed = true; break; }
           if (changed) pkg.changes.tasks.push({ id: t.id, base: b, values: cur, base_updated_at: base.taskUpdatedAt?.[t.id] || null });
         }
       }
-      for (const d of (db.deleted?.tasks || [])) pkg.changes.tasks.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
+      for (const d of (db.deleted?.tasks || [])) if (d.id) pkg.changes.tasks.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
       for (const n of state.notes) {
-        if (n.id < 0) pkg.changes.notes.push({ client_id: n._clientId || ('local-note-' + Math.abs(n.id)), values: newPickNote(n) });
-        else { const b = base.notes[n.id]; if (!b) continue; const cur = newPickNote(n); let changed = false; for (const k of NOTE_KEYS) if (!same(b[k], cur[k])) { changed = true; break; } if (changed) pkg.changes.notes.push({ id: n.id, base: b, values: cur, base_updated_at: base.noteUpdatedAt?.[n.id] || null }); }
+        if (n.id < 0) pkg.changes.notes.push({ client_id: clientIdOf('note', n), values: newPickNote(n), ...taskRef(n.task_id) });
+        else { const b = base.notes[n.id]; if (!b) continue; const cur = newPickNote(n); let changed = false; for (const k of NOTE_KEYS) if (!same(b[k], cur[k])) { changed = true; break; } if (changed) pkg.changes.notes.push({ id: n.id, base: b, values: cur, base_updated_at: base.noteUpdatedAt?.[n.id] || null, ...taskRef(n.task_id) }); }
       }
-      for (const d of (db.deleted?.notes || [])) pkg.changes.notes.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
+      for (const d of (db.deleted?.notes || [])) if (d.id) pkg.changes.notes.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
       for (const e of state.events) {
-        if (e.id < 0) pkg.changes.events.push({ client_id: e._clientId || ('local-event-' + Math.abs(e.id)), values: newPickEvent(e) });
+        if (e.id < 0) pkg.changes.events.push({ client_id: clientIdOf('event', e), values: newPickEvent(e) });
         else { const b = base.events[e.id]; if (!b) continue; const cur = newPickEvent(e); let changed = false; for (const k of EVENT_KEYS) if (!same(b[k], cur[k])) { changed = true; break; } if (changed) pkg.changes.events.push({ id: e.id, base: b, values: cur, base_updated_at: base.eventUpdatedAt?.[e.id] || null }); }
       }
-      for (const d of (db.deleted?.events || [])) pkg.changes.events.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
-      return pkg;
+      for (const d of (db.deleted?.events || [])) if (d.id) pkg.changes.events.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
+      for (const c of state.comments) if (c.id < 0) pkg.changes.comments.push({ client_id: clientIdOf('comment', c), task_id: c.task_id, ...taskRef(c.task_id), values: { body: c.body } });
+      for (const d of (db.deleted?.comments || [])) if (d.id) pkg.changes.comments.push({ id: d.id, operation: 'delete' });
+      return clone(pkg);
     },
-    markExported() { if (db) { db.lastExportAt = now(); save(); } },
+    /** Запоминает выгруженный пакет, чтобы отличить в ответе уже обработанные правки от более поздних. */
+    markExported(pkg) {
+      if (!db) return;
+      db.lastExportAt = now();
+      if (pkg) db.exports = [...(db.exports || []), { id: pkg.exportId, changes: pkg.changes }].slice(-MAX_EXPORTS);
+      save();
+    },
   };
 
   // ---------- offline HTTP-like request layer ----------
@@ -3530,6 +3750,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     return out;
   }
 
+  function withDefaults(pid, custom) {
+    for (const f of OB.projectFields(pid)) if (!f.builtin && !(f.key in custom)) { const v = OB.fieldDefault(f); if (v !== undefined) custom[f.key] = v; }
+    return custom;
+  }
+
   function createTask(body) {
     const pid = Number(body.project_id); const p = state.projects.find(x => x.id === pid); if (!p) throw err('Проект не найден');
     const title = String(body.title || '').trim(); if (!title) throw err('Поле «Название задачи» обязательно');
@@ -3539,11 +3764,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const ts = now(); const numNext = (p.next_task_number || (Math.max(0, ...state.tasks.filter(t => t.project_id === pid).map(t => t.number || 0)) + 1)); p.next_task_number = numNext + 1; p.updated_at = ts;
     const id = nextLocalId(); const assignee = num(body.assignee_id); const done = s.category === 'done';
     const task = {
-      id, _clientId: 'local-task-' + Math.abs(id), project_id: pid, number: numNext, key: `${p.key}-${numNext}`, title, description: String(body.description || ''),
+      id, _clientId: 'local-task-' + uuid(), project_id: pid, number: numNext, key: `${p.key}-${numNext}`, title, description: String(body.description || ''),
       status_id: s.id, priority: ['low', 'normal', 'high', 'critical'].includes(body.priority) ? body.priority : 'normal', assignee_id: assignee, reporter_id: state.me.id,
-      start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: body.actual_date || (done ? ts.slice(0, 10) : null),
+      start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: body.actual_date || (done ? today() : null),
       assigned_at: assignee ? ts : null, completed_at: done ? ts : null, estimate_minutes: Number(body.estimate_minutes) || 0, spent_minutes: Number(body.spent_minutes) || 0,
-      tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: cleanCustomForTask(pid, body.custom),
+      tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: withDefaults(pid, cleanCustomForTask(pid, body.custom)),
       position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === s.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, created_at: ts, updated_at: ts,
       auto_elapsed_minutes: null,
     };
@@ -3560,7 +3785,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (b.status_id !== undefined) {
       const ns = state.statuses.find(s => s.id === Number(b.status_id) && s.project_id === t.project_id); if (!ns) throw err('Статус не принадлежит проекту');
       const os = state.statuses.find(s => s.id === t.status_id); set('status_id', ns.id);
-      if (ns.category === 'done' && os?.category !== 'done') { t.completed_at = ts; historyPush(id, 'completed_at', null, ts); if (!t.actual_date) { t.actual_date = ts.slice(0, 10); historyPush(id, 'actual_date', null, t.actual_date); } }
+      if (ns.category === 'done' && os?.category !== 'done') { t.completed_at = ts; historyPush(id, 'completed_at', null, ts); if (!t.actual_date) { t.actual_date = today(); historyPush(id, 'actual_date', null, t.actual_date); } }
       if (ns.category !== 'done' && os?.category === 'done') { historyPush(id, 'completed_at', t.completed_at, null); t.completed_at = null; }
     }
     if (b.priority !== undefined) { if (!OB.PRIORITIES[b.priority]) throw err('Некорректный приоритет'); set('priority', b.priority); }
@@ -3579,12 +3804,13 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const t = requireTask(id); if (t.reporter_id !== state.me.id) throw err('Удалить задачу может её автор, руководитель проекта или администратор', 403);
     const idx = findIndex(state.tasks, id); const removed = state.tasks[idx];
     state.tasks.splice(idx, 1); state.comments = state.comments.filter(c => c.task_id !== t.id); state.history = state.history.filter(h => h.task_id !== t.id);
-    if (removed.id > 0) { db.deleted.tasks.push({ id: removed.id, base_updated_at: db.base.taskUpdatedAt?.[removed.id] || null }); }
+    trackDeletion('tasks', removed, db.base.taskUpdatedAt?.[removed.id]);
+    if (removed.id < 0) for (const n of state.notes) if (n.task_id === removed.id) n.task_id = null;
     save(); return { ok: true };
   }
   function createNote(b) {
     const title = String(b.title || '').trim(); if (!title) throw err('Поле «Заголовок заметки» обязательно'); const ts = now(); const id = nextLocalId();
-    const n = { id, _clientId: 'local-note-' + Math.abs(id), user_id: state.me.id, task_id: num(b.task_id), title, body: String(b.body || ''), color: b.color || '#fff7d6', pinned: !!b.pinned, event_at: b.event_at || null, created_at: ts, updated_at: ts };
+    const n = { id, _clientId: 'local-note-' + uuid(), user_id: state.me.id, task_id: num(b.task_id), title, body: String(b.body || ''), color: b.color || '#fff7d6', pinned: !!b.pinned, event_at: b.event_at || null, created_at: ts, updated_at: ts };
     state.notes.unshift(n); save(); return { id };
   }
   function patchNote(id, b) {
@@ -3596,11 +3822,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   }
   function deleteNote(id) {
     const idx = state.notes.findIndex(x => x.id === Number(id)); if (idx < 0) throw err('Заметка не найдена', 404); const n = state.notes[idx]; state.notes.splice(idx, 1);
-    if (n.id > 0) db.deleted.notes.push({ id: n.id, base_updated_at: db.base.noteUpdatedAt?.[n.id] || null }); save(); return { ok: true };
+    trackDeletion('notes', n, db.base.noteUpdatedAt?.[n.id]); save(); return { ok: true };
   }
   function createEvent(b) {
     const title = String(b.title || '').trim(); if (!title) throw err('Укажите название события'); if (!b.start_at) throw err('Укажите дату и время события'); const ts = now(); const id = nextLocalId();
-    const e = { id, _clientId: 'local-event-' + Math.abs(id), user_id: state.me.id, title, description: String(b.description || ''), location: String(b.location || ''), start_at: b.start_at, end_at: b.end_at || null, all_day: !!b.all_day, color: b.color || '#0d9488', created_at: ts, updated_at: ts };
+    const e = { id, _clientId: 'local-event-' + uuid(), user_id: state.me.id, title, description: String(b.description || ''), location: String(b.location || ''), start_at: b.start_at, end_at: b.end_at || null, all_day: !!b.all_day, color: b.color || '#0d9488', created_at: ts, updated_at: ts };
     state.events.push(e); save(); return { id };
   }
   function patchEvent(id, b) {
@@ -3611,7 +3837,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   }
   function deleteEvent(id) {
     const idx = state.events.findIndex(x => x.id === Number(id)); if (idx < 0) throw err('Событие не найдено', 404); const e = state.events[idx]; state.events.splice(idx, 1);
-    if (e.id > 0) db.deleted.events.push({ id: e.id, base_updated_at: db.base.eventUpdatedAt?.[e.id] || null }); save(); return { ok: true };
+    trackDeletion('events', e, db.base.eventUpdatedAt?.[e.id]); save(); return { ok: true };
   }
 
   offline.request = async function (method, path, body) {
@@ -3620,6 +3846,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const route = (re, fn) => { const match = path.match(re); if (!match) return undefined; return fn(...match.slice(1)); };
     let result;
     if (m === 'GET' && path === '/api/state') result = state;
+    else if (m === 'GET') result = route(/^\/api\/tasks\/(-?\d+)\/history$/, id => ({ history: state.history.filter(h => h.task_id === Number(id)) }));
     else if (m === 'POST' && path === '/api/auth/logout') result = { ok: true };
     else if (m === 'POST') {
       if (path === '/api/tasks') result = createTask(body || {});
@@ -3627,7 +3854,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       else if (path === '/api/events') result = createEvent(body || {});
       else if (path === '/api/dashboards') { const id = nextLocalId(); state.dashboards.push({ id, owner_id: state.me.id, name: String(body.name || 'Моя панель'), shared: false, widgets: clone(body.widgets || []), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else if (path === '/api/reports') { const id = nextLocalId(); state.reports.push({ id, owner_id: state.me.id, name: String(body.name || 'Отчёт'), shared: false, config: clone(body.config || {}), created_at: ts, updated_at: ts }); save(); result = { id }; }
-      else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
+      else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, _clientId: 'local-comment-' + uuid(), task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'PATCH') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => patchTask(Number(id), body || {}));
@@ -3638,7 +3865,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'DELETE') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => deleteTask(Number(id)));
-      if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); state.comments.splice(idx, 1); save(); return { ok: true }; });
+      if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); const [removed] = state.comments.splice(idx, 1); trackDeletion('comments', removed); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => deleteNote(Number(id)));
       if (result === undefined) result = route(/^\/api\/events\/(-?\d+)$/, id => deleteEvent(Number(id)));
       if (result === undefined) result = route(/^\/api\/dashboards\/(-?\d+)$/, id => { const i = state.dashboards.findIndex(x => x.id === Number(id)); if (i < 0) throw err('Панель не найдена', 404); state.dashboards.splice(i, 1); save(); return { ok: true }; });
@@ -3886,7 +4113,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     root.querySelector('#off-import-btn').onclick = async () => {
       const errBox = root.querySelector('#off-import-error'); errBox.classList.add('hidden');
       const file = await OB.pickFile('.orbitasync,.json,application/json'); if (!file) return;
-      try { const text = await OB.readFile(file); let pkg; try { pkg = JSON.parse(text); } catch { throw new Error('Файл повреждён: некорректный JSON.'); } OB.offline.importSnapshot(pkg); OB.state = OB.offline.getState(); OB.screen = 'app'; if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); OB.success('Данные с компьютера загружены'); }
+      try { const text = await OB.readFile(file); let pkg; try { pkg = JSON.parse(text); } catch { throw new Error('Файл повреждён: некорректный JSON.'); } if (!await OB.importOfflinePackage(pkg)) return; OB.state = OB.offline.getState(); OB.screen = 'app'; if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); OB.success('Данные с компьютера загружены'); }
       catch (e) { errBox.textContent = e.message || 'Не удалось импортировать файл'; errBox.classList.remove('hidden'); }
     };
   };
@@ -3948,7 +4175,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (OB.mode !== 'offline') return;
     const el = document.querySelector('[data-role="offline-banner-text"]'); if (!el) return;
     const pending = OB.offline ? OB.offline.pendingCount() : 0;
-    el.textContent = pending ? `Автономный режим Android. Неотправленных изменений: ${pending}. Перенесите их на компьютер по USB.` : 'Автономный режим Android. Все изменения переданы на компьютер.';
+    el.textContent = pending ? `Автономный режим Android. Неотправленных изменений: ${pending}. Перенесите их на компьютер по USB.` : 'Автономный режим Android. Неотправленных изменений нет.';
   }
 
   function bindGlobalSearch(root) {
@@ -4035,6 +4262,27 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       e.preventDefault(); const inp = document.getElementById('global-search'); if (inp) { inp.focus(); inp.select(); }
     }
   });
+
+  // Чужие изменения подтягиваются сами: сервер отвечает «без изменений», пока версия данных прежняя.
+  const POLL_MS = 15000;
+  let renderedVersion = null, polling = false;
+  function canRerender() {
+    const a = document.activeElement;
+    return !OB.modalStack.length && !document.querySelector('#content .dragging') && !(a && a.closest('#content') && a.matches('input, textarea, select'));
+  }
+  async function poll() {
+    if (polling || OB.mode === 'offline' || OB.screen !== 'app' || !OB.state || document.hidden) return;
+    polling = true;
+    try {
+      if (renderedVersion === null) renderedVersion = OB.state.version;
+      await OB.refresh();
+      // Не перерисовываем экран под руками: дождёмся, пока закроют окно или закончат ввод.
+      if (OB.screen === 'app' && OB.state && OB.state.version !== renderedVersion && canRerender()) { renderedVersion = OB.state.version; OB.rerender(); }
+    } catch { /* сервер временно недоступен — повторим позже */ }
+    finally { polling = false; }
+  }
+  setInterval(poll, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
   async function boot() {
     OB.screen = 'boot';

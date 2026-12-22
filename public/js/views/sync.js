@@ -69,14 +69,30 @@
     root.querySelector('[data-action="redownload-response"]')?.addEventListener('click', () => { if (lastResponse) { const filename = `orbita-to-android-response-${me.username}-${stamp()}.orbitasync`; OB.download(filename, JSON.stringify(lastResponse, null, 2), 'application/json'); OB.success('Пакет-ответ сохранён'); } });
   }
 
+  /** Импорт на телефоне. Возвращает null, если пользователь отказался заменить чужие данные. */
+  OB.importOfflinePackage = async function (pkg) {
+    let res;
+    try { res = OB.offline.importSnapshot(pkg); }
+    catch (e) {
+      if (e.status !== 409) throw e;
+      const ok = await OB.confirm({ title: 'Заменить данные на телефоне?', html: `${OB.esc(e.message)} Неотправленных изменений: <b>${OB.offline.pendingCount()}</b>. Если продолжить, они будут удалены.`, confirmText: 'Удалить и импортировать' });
+      if (!ok) return null;
+      res = OB.offline.importSnapshot(pkg, { discard: true });
+    }
+    if (res.dropped.length) {
+      OB.openModal({ title: 'Часть изменений не перенесена', size: 'sm', body: `<div class="confirm-text">Этих записей больше нет в базе или у вас нет к ним доступа, поэтому правки с телефона применить не к чему:<ul style="margin:8px 0 0;padding-left:18px">${res.dropped.slice(0, 30).map(x => `<li>${OB.esc(x)}</li>`).join('')}</ul></div>`, footer: '<button class="btn btn-primary" data-close-modal>Понятно</button>', onMount(el, close) { el.querySelectorAll('[data-close-modal]').forEach(b => b.onclick = () => close()); } });
+    }
+    return res;
+  };
+
   function offlineView(root) {
     const info = OB.offline.getInfo(); lastSummary = resultSummaryHTML(info.lastResult || lastSummaryResult(), 'Ответ компьютера после прошлой синхронизации');
     root.innerHTML = `
       <div class="page-head"><div><h1>USB-синхронизация</h1><div class="desc">Автономный режим Android. Обменивайтесь изменениями с основной базой на компьютере через USB-кабель, без интернета и локальной сети.</div></div></div>
-      ${info.pending ? `<div class="alert alert-warn mb-16">${OB.icon('alert', 17)}<div><b>Есть неотправленные изменения: ${info.pending}.</b> Выгрузите их в файл и перенесите на компьютер. До успешного импорта ответа не удаляйте локальные данные.</div></div>` : `<div class="alert alert-success mb-16">${OB.icon('check', 17)}<div><b>Все изменения переданы.</b> Если вы только что получили файл-ответ с компьютера, импортируйте его ниже.</div></div>`}
+      ${info.pending ? `<div class="alert alert-warn mb-16">${OB.icon('alert', 17)}<div><b>Есть неотправленные изменения: ${info.pending}.</b> Выгрузите их в файл и перенесите на компьютер. До импорта ответа с компьютера не очищайте локальные данные.</div></div>` : `<div class="alert alert-success mb-16">${OB.icon('check', 17)}<div><b>Неотправленных изменений нет.</b> Если вы только что получили файл-ответ с компьютера, импортируйте его ниже.</div></div>`}
       <div class="sync-flow" style="grid-template-columns:repeat(2,1fr)">
-        <div class="sync-step"><div class="num">1</div><h3>Импорт пакета с компьютера</h3><p>Скопируйте на телефон файл <b>orbita-to-android-…orbitasync</b> (или файл-ответ <b>orbita-to-android-response-…</b>) и выберите его здесь. Данные заменятся актуальной версией с компьютера.</p><button class="btn btn-primary btn-block" data-action="import-snapshot">${OB.icon('upload', 15)} Импортировать файл с компьютера</button></div>
-        <div class="sync-step"><div class="num">2</div><h3>Выгрузка изменений для компьютера</h3><p>После работы над задачами, заметками и событиями сохраните файл <b>orbita-from-android-…orbitasync</b>, скопируйте его на компьютер по USB и загрузите в Windows-версии в раздел «USB-синхронизация».</p><button class="btn btn-primary btn-block" data-action="export-changes" ${info.pending ? '' : 'disabled'}>${OB.icon('download', 15)} Выгрузить изменения (${info.pending || 0})</button></div>
+        <div class="sync-step"><div class="num">1</div><h3>Импорт пакета с компьютера</h3><p>Скопируйте на телефон файл <b>orbita-to-android-…orbitasync</b> (или файл-ответ <b>orbita-to-android-response-…</b>) и выберите его здесь. Данные обновятся, а правки, которые компьютер ещё не обработал, останутся на телефоне.</p><button class="btn btn-primary btn-block" data-action="import-snapshot">${OB.icon('upload', 15)} Импортировать файл с компьютера</button></div>
+        <div class="sync-step"><div class="num">2</div><h3>Выгрузка изменений для компьютера</h3><p>После работы над задачами, комментариями, заметками и событиями сохраните файл <b>orbita-from-android-…orbitasync</b>, скопируйте его на компьютер по USB и загрузите в Windows-версии в раздел «USB-синхронизация».</p><button class="btn btn-primary btn-block" data-action="export-changes" ${info.pending ? '' : 'disabled'}>${OB.icon('download', 15)} Выгрузить изменения (${info.pending || 0})</button></div>
       </div>
       <div data-role="sync-result">${lastSummary}</div>
       <div class="card card-pad mt-16"><div class="section-title mb-8">${OB.icon('usb', 16)} Параметры автономной копии</div><div class="kv"><span class="k">Пользователь</span><span class="v">${OB.esc(info.identity ? info.identity.username : '')}</span></div><div class="kv"><span class="k">Устройство</span><span class="v">${OB.esc(info.identity ? info.identity.deviceId : '')}</span></div><div class="kv"><span class="k">Последний импорт</span><span class="v">${info.lastImportAt ? OB.fmtDateTime(info.lastImportAt) : '—'}</span></div><div class="kv"><span class="k">Курсор сервера</span><span class="v">${info.identity ? info.identity.serverCursor : '—'}</span></div><div class="kv"><span class="k">Последняя выгрузка</span><span class="v">${info.lastExportAt ? OB.fmtDateTime(info.lastExportAt) : '—'}</span></div><div class="divider"></div><div class="row wrap"><button class="btn btn-sm" data-action="reimport">${OB.icon('refresh', 15)} Импортировать ещё один ответ</button><button class="btn btn-sm btn-danger-soft" data-action="reset-offline">${OB.icon('trash', 14)} Очистить данные на устройстве</button></div></div>
@@ -88,7 +104,7 @@
       try {
         const pkg = OB.offline.exportChanges(); const info2 = OB.offline.getInfo();
         const filename = `orbita-from-android-${info2.identity.username}-${stamp()}.orbitasync`;
-        OB.download(filename, JSON.stringify(pkg, null, 2), 'application/json'); OB.offline.markExported(); OB.success('Файл изменений сохранён: ' + filename); offlineView(root);
+        OB.download(filename, JSON.stringify(pkg, null, 2), 'application/json'); OB.offline.markExported(pkg); OB.success('Файл изменений сохранён: ' + filename); offlineView(root);
       } catch (e) { OB.error(e); }
     };
     root.querySelector('[data-action="reset-offline"]').onclick = async () => {
@@ -99,21 +115,16 @@
   function lastSummaryResult() { return null; }
 
   async function importSnapshotOnAndroid(root) {
-    const pending = OB.offline.pendingCount();
-    if (pending) {
-      const ok = await OB.confirm({ title: 'Импортировать файл с компьютера?', html: `На телефоне есть неотправленные изменения: <b>${pending}</b>. Если в полученном файле нет ответа компьютера на них, локальные правки будут потеряны. Сначала выгрузите изменения и обработайте их на компьютере. Продолжить импорт и заменить локальные данные?`, confirmText: 'Импортировать и заменить', danger: true });
-      if (!ok) return;
-    }
     const file = await OB.pickFile('.orbitasync,.json,application/json'); if (!file) return;
     try {
       const text = await OB.readFile(file); let pkg;
       try { pkg = JSON.parse(text); } catch { throw new Error('Файл повреждён: это не корректный JSON.'); }
       const firstImport = !OB.state;
-      const res = OB.offline.importSnapshot(pkg);
+      const res = await OB.importOfflinePackage(pkg); if (!res) return;
       OB.state = OB.offline.getState();
       if (res.result) lastSummary = resultSummaryHTML(res.result, 'Ответ компьютера на изменения с Android');
       if (firstImport) { OB.success('Данные с компьютера загружены. Добро пожаловать в «Орбиту»!'); location.hash = '#/dashboard'; OB.bootFromOffline && OB.bootFromOffline(); return; }
-      OB.success('Данные с компьютера загружены'); offlineView(root);
+      OB.success(res.kept ? `Данные загружены. Неотправленных изменений сохранено: ${res.kept}` : 'Данные с компьютера загружены'); offlineView(root);
     } catch (e) { OB.error(e); }
   }
 

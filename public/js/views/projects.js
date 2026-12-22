@@ -145,6 +145,12 @@
     void ref;
   }
 
+  /** Переставляет элемент и записывает порядок всего списка: позиции могли быть любыми. */
+  async function moveItem(kind, list, idx, other) {
+    const items = list.slice(); [items[idx], items[other]] = [items[other], items[idx]];
+    for (let i = 0; i < items.length; i++) { const position = (i + 1) * 10; if (Number(items[i].position) !== position) await OB.api('PATCH', `/api/${kind}/${items[i].id}`, { position }); }
+  }
+
   function openProjectSettings(projectId) {
     const p = OB.project(projectId); if (!p) { OB.toast('Проект не найден', 'error'); return; }
     if (!OB.canManage(projectId)) { OB.toast('Недостаточно прав для настройки проекта', 'error'); return; }
@@ -245,7 +251,7 @@
         });
         body.querySelectorAll('[data-field-up],[data-field-down]').forEach(b => b.onclick = async () => {
           const fields = OB.projectFields(p.id); const id = Number(b.dataset.fieldUp || b.dataset.fieldDown); const idx = fields.findIndex(f => f.id === id); const other = idx + (b.dataset.fieldUp ? -1 : 1); if (other < 0 || other >= fields.length) return;
-          try { await OB.api('PATCH', '/api/fields/' + fields[idx].id, { position: (other + 1) * 10 + 5 }); await OB.api('PATCH', '/api/fields/' + fields[other].id, { position: (idx + 1) * 10 + 5 }); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
+          try { await moveItem('fields', fields, idx, other); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         });
       } else if (tab === 'statuses') {
         body.querySelector('[data-add-status]').onclick = () => openStatusEditor(p.id, null, () => { rerenderAll(); draw(); });
@@ -257,7 +263,7 @@
         });
         body.querySelectorAll('[data-status-up],[data-status-down]').forEach(b => b.onclick = async () => {
           const statuses = OB.projectStatuses(p.id); const id = Number(b.dataset.statusUp || b.dataset.statusDown); const idx = statuses.findIndex(s => s.id === id); const other = idx + (b.dataset.statusUp ? -1 : 1); if (other < 0 || other >= statuses.length) return;
-          try { await OB.api('PATCH', '/api/statuses/' + statuses[idx].id, { position: (other + 2) * 10 + 5 }); await OB.api('PATCH', '/api/statuses/' + statuses[other].id, { position: (idx + 2) * 10 + 5 }); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
+          try { await moveItem('statuses', statuses, idx, other); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         });
       } else {
         body.querySelector('[data-add-member]')?.addEventListener('click', async () => {
@@ -292,7 +298,7 @@
         <div class="field"><label>Ширина в карточке</label><select class="select" data-f-width>${OB.optionsHTML([{ value: 'half', label: 'Половина строки' }, { value: 'full', label: 'Во всю ширину' }], f ? f.width : 'half')}</select></div>
         <div class="field"><label>Описание / подсказка</label><input class="input" data-f-desc value="${OB.esc(f ? f.description : '')}" placeholder="Необязательно" maxlength="500"></div>
         <div class="field span-2"><div class="row wrap gap-16"><label class="checkbox"><input type="checkbox" data-f-required ${f && f.is_required ? 'checked' : ''}>Обязательное</label><label class="checkbox"><input type="checkbox" data-f-visible ${!f || f.visible ? 'checked' : ''}>Показывать в карточке</label><label class="checkbox"><input type="checkbox" data-f-card ${f && f.show_on_card ? 'checked' : ''}>Показывать на карточке доски</label></div></div>
-        ${!f ? `<div class="field span-2"><label>Значение по умолчанию</label><input class="input" data-f-default placeholder="Необязательно. Для списков укажите значение варианта."></div>` : ''}
+        ${!f || !f.builtin ? `<div class="field span-2"><label>Значение по умолчанию</label><input class="input" data-f-default value="${OB.esc(f ? f.default_value || '' : '')}" placeholder="Необязательно. Для списков укажите значение варианта."><span class="hint">Подставляется в новые задачи. Уже созданные задачи не меняются.</span></div>` : ''}
         </div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)"><button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-save-field>${OB.icon('save', 15)} ${f ? 'Сохранить поле' : 'Создать поле'}</button></div>`,
       onMount(el, close) {
@@ -310,9 +316,10 @@
           }
           const body = { label, width: el.querySelector('[data-f-width]').value, description: el.querySelector('[data-f-desc]').value, is_required: required.checked, visible: visible.checked, show_on_card: card.checked };
           if (showOptions(type)) body.options = options;
+          const defaultInput = el.querySelector('[data-f-default]'); if (defaultInput) body.default_value = defaultInput.value;
           try {
             if (f) await OB.api('PATCH', '/api/fields/' + f.id, body);
-            else { body.project_id = projectId; body.type = type; body.default_value = el.querySelector('[data-f-default]').value; await OB.api('POST', '/api/fields', body); }
+            else { body.project_id = projectId; body.type = type; await OB.api('POST', '/api/fields', body); }
             await OB.refresh(); close(); OB.success(f ? 'Поле сохранено' : 'Поле добавлено'); onSaved && onSaved();
           } catch (e) { OB.error(e); }
         };

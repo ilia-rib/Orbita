@@ -91,12 +91,8 @@
     }
     const v = (task.custom || {})[field.key];
     if (v !== undefined) return v;
-    if (field.default_value !== null && field.default_value !== undefined && field.default_value !== '') {
-      if (field.type === 'number') { const n = Number(field.default_value); return Number.isFinite(n) ? n : null; }
-      if (field.type === 'checkbox') return field.default_value === 'true' || field.default_value === '1';
-      if (field.type === 'multiselect' || field.type === 'tags') { try { const a = JSON.parse(field.default_value); return Array.isArray(a) ? a : String(field.default_value).split(',').map(x => x.trim()).filter(Boolean); } catch { return String(field.default_value).split(',').map(x => x.trim()).filter(Boolean); } }
-      return field.default_value;
-    }
+    // Значение по умолчанию подставляется только в новую задачу: у существующей показываем то, что есть в базе.
+    if (!task.id) { const d = OB.fieldDefault(field); if (d !== undefined) return d; }
     if (field.type === 'multiselect' || field.type === 'tags') return [];
     if (field.type === 'checkbox') return false;
     return '';
@@ -135,7 +131,7 @@
     if (opts.url) descParts.push(`Открыть в Орбите: ${opts.url}`);
     return OB.makeICS([{ uid: `orbita-task-${task.id}@local`, title, description: descParts.join('\n'), date: task.due_date || task.start_date || OB.today(), allDay: true, alarm: true }], { calName: 'Орбита — задачи' });
   };
-  OB.eventToICS = function (event) { return OB.makeICS([{ uid: `orbita-event-${event.id}@local`, title: event.title, description: event.description || '', location: event.location || '', date: event.start_at, end: event.end_at, allDay: false, alarm: false }], { calName: 'Орбита — события' }); };
+  OB.eventToICS = function (event) { return OB.makeICS([{ uid: `orbita-event-${event.id}@local`, title: event.title, description: event.description || '', location: event.location || '', date: event.start_at, end: event.end_at, allDay: !!event.all_day, alarm: false }], { calName: 'Орбита — события' }); };
   OB.downloadTaskICS = function (task) {
     if (OB.native && OB.native.available) {
       OB.native.addWithPicker('task', task).then(cal => OB.success(`Задача добавлена в календарь «${cal.displayName}»`)).catch(e => OB.error(e));
@@ -152,34 +148,49 @@
   function openTaskDrawer(taskId, opts = {}) {
     const firstTask = OB.task(taskId);
     if (!firstTask) { OB.toast('Задача не найдена — возможно, она была удалена', 'error'); return; }
-    OB.refresh().then(() => { if (!OB.modalStack.length || OB.modalStack[OB.modalStack.length - 1].kind === 'task') { /* re-read below */ } }).catch(() => {});
     let activeTab = opts.tab || 'details';
     let dirty = false;
     let closingAfterSave = false;
+    // Правки сравниваются с тем, что пользователь видел в форме, а не с состоянием, обновлённым в фоне.
+    let baseTask = null, detailsEl = null, titleDraft = '', commentDraft = '';
+    let fullHistory = null;
+    const snapshot = (t) => JSON.parse(JSON.stringify(t));
     const ref = OB.openModal({
       drawer: true, raw: true, title: 'Задача', onClose: () => { opts.onChanged && opts.onChanged(); OB.rerender && OB.rerender(); },
     });
     ref.kind = 'task';
-    if (OB.modalStack.length) OB.modalStack[OB.modalStack.length - 1].kind = 'task';
+    { const entry = OB.modalStack.find(x => x.el === ref.el); if (entry) { entry.kind = 'task'; entry.requestClose = closeDrawer; } }
 
     function getTask() { return OB.task(taskId) || firstTask; }
     function closeDrawer() {
-      if (dirty && !closingAfterSave) {
-        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; ref.close(); } });
+      if ((dirty || commentDraft.trim()) && !closingAfterSave) {
+        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; commentDraft = ''; ref.close(); } });
       } else ref.close();
     }
 
     function render() {
-      const task = getTask();
       if (!document.body.contains(ref.el)) return;
-      ref.dialog.innerHTML = buildDrawerHTML(task, activeTab);
+      if (!dirty) { baseTask = snapshot(getTask()); detailsEl = null; }
+      ref.dialog.innerHTML = buildDrawerHTML(dirty ? baseTask : getTask(), activeTab);
+      if (dirty) {
+        ref.dialog.querySelector('[data-role="title"]').value = titleDraft;
+        // Возвращаем ту же форму с несохранёнными правками.
+        if (activeTab === 'details' && detailsEl) ref.dialog.querySelector('.drawer-body').replaceWith(detailsEl);
+      }
+      if (activeTab === 'details') detailsEl = ref.dialog.querySelector('.drawer-body');
+      const commentInput = ref.dialog.querySelector('[data-role="comment-input"]'); if (commentInput) commentInput.value = commentDraft;
       bind();
+      if (dirty) markDirty();
+    }
+
+    async function loadHistory() {
+      try { const r = await OB.api('GET', `/api/tasks/${taskId}/history`); fullHistory = r.history; if (activeTab === 'history') render(); } catch { /* останется краткая история из общего состояния */ }
     }
 
     function buildDrawerHTML(task, tab) {
       const project = OB.project(task.project_id); const status = OB.status(task.status_id);
       const comments = OB.state.comments.filter(c => c.task_id === task.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
-      const history = OB.state.history.filter(h => h.task_id === task.id);
+      const history = fullHistory || OB.state.history.filter(h => h.task_id === task.id);
       const typeField = OB.projectFields(task.project_id).find(f => f.builtin && f.key === 'type');
       const typeOpt = typeField ? (typeField.options || []).find(o => o.value === task.type) : null;
       const { left, right } = makeTaskLayout(OB.state, task);
@@ -245,7 +256,7 @@
 
     function canEdit(task) { return OB.mode !== 'offline' || true; }
 
-    function markDirty() { dirty = true; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
+    function markDirty() { dirty = true; const t = ref.dialog.querySelector('[data-role="title"]'); if (t) titleDraft = t.value; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
 
     function bind() {
       const el = ref.dialog;
@@ -256,10 +267,10 @@
         autosize(); titleEl.addEventListener('input', () => { autosize(); markDirty(); });
         titleEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } });
       }
-      el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; dirty = false; render(); });
+      el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; render(); if (activeTab === 'history') loadHistory(); });
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
-      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
-      el.querySelector('[data-role="save-task"]')?.addEventListener('click', save);
+      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
+      el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
       el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
       el.querySelector('[data-open-project-settings]')?.addEventListener('click', () => { OB.rerender && OB.rerender(); dirty = false; ref.close(); location.hash = '#/projects?settings=' + task.project_id; });
@@ -272,41 +283,50 @@
       });
     }
 
-    async function save() {
-      const el = ref.dialog; const task = getTask();
+    async function save({ overwrite = false } = {}) {
+      const el = ref.dialog; const task = baseTask;
+      // Форма остаётся доступной, даже если открыта другая вкладка.
+      const form = detailsEl || el;
       const fields = OB.projectFields(task.project_id);
-      const patch = {};
+      const patch = {}, base = {};
       const titleEl = el.querySelector('[data-role="title"]');
-      if (titleEl && titleEl.value.trim() !== task.title && titleEl.value.trim()) patch.title = titleEl.value.trim();
-      const customChanges = {};
+      if (titleEl && titleEl.value.trim() !== task.title && titleEl.value.trim()) { patch.title = titleEl.value.trim(); base.title = task.title; }
+      const customChanges = {}, customBase = {};
       for (const f of fields) {
         if (!f.visible || f.type === 'computed') continue;
         if (f.builtin && f.key === 'title') continue;
-        const read = readControl(el, f);
+        const read = readControl(form, f);
         if (read === undefined) continue;
         if (f.builtin) {
           const keyMap = { description: 'description', status: 'status_id', assignee: 'assignee_id', priority: 'priority', type: 'type', start_date: 'start_date', due_date: 'due_date', planned_date: 'planned_date', actual_date: 'actual_date', estimate_minutes: 'estimate_minutes', spent_minutes: 'spent_minutes', tags: 'tags' };
           const serverKey = keyMap[f.key] || f.key;
           const old = taskValue(task, f);
-          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) patch[serverKey] = serverKey === 'tags' ? (read || []) : read;
+          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) { patch[serverKey] = serverKey === 'tags' ? (read || []) : read; base[serverKey] = old; }
         } else {
           const old = taskValue(task, f);
-          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) customChanges[f.key] = read;
+          if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) { customChanges[f.key] = read; customBase[f.key] = (task.custom || {})[f.key] ?? null; }
         }
       }
-      if (Object.keys(customChanges).length) patch.custom = customChanges;
+      if (Object.keys(customChanges).length) { patch.custom = customChanges; base.custom = customBase; }
       if (!Object.keys(patch).length) { dirty = false; OB.toast('Изменений нет'); return; }
       const btn = el.querySelector('[data-role="save-task"]'); if (btn) { btn.disabled = true; btn.innerHTML = 'Сохраняем…'; }
       try {
-        await OB.api('PATCH', '/api/tasks/' + task.id, patch);
-        await OB.refresh(); dirty = false; render(); OB.success('Задача сохранена'); OB.rerender && OB.rerender();
-      } catch (e) { OB.error(e); if (btn) { btn.disabled = false; btn.innerHTML = OB.icon('save', 15) + ' Сохранить'; } }
+        await OB.api('PATCH', '/api/tasks/' + task.id, overwrite ? patch : { ...patch, base });
+        dirty = false; fullHistory = null; await OB.refresh(); render(); if (activeTab === 'history') loadHistory(); OB.success('Задача сохранена'); OB.rerender && OB.rerender();
+      } catch (e) {
+        if (btn) { btn.disabled = false; btn.innerHTML = OB.icon('save', 15) + ' Сохранить'; }
+        const conflicts = e.status === 409 && e.details && e.details.conflicts;
+        if (!conflicts) { OB.error(e); return; }
+        const list = conflicts.map(c => { const cur = typeof c.current === 'object' && c.current !== null ? JSON.stringify(c.current) : c.current; return `<li><b>${esc(OB.labelsForHistory(c.field, task, task.project_id))}</b>: сейчас в базе «${esc(OB.formatHistoryValue(c.field, cur, task.project_id))}»</li>`; }).join('');
+        const ok = await OB.confirm({ title: 'Задачу изменил другой пользователь', html: `Пока карточка была открыта, эти поля изменились:<ul style="margin:8px 0;padding-left:18px">${list}</ul>Заменить их вашими значениями? При отмене ваши правки останутся в форме.`, confirmText: 'Заменить моими' });
+        if (ok) await save({ overwrite: true });
+      }
     }
 
     async function addComment() {
       const ta = ref.dialog.querySelector('[data-role="comment-input"]'); if (!ta) return;
       const body = ta.value.trim(); if (!body) { ta.focus(); return; }
-      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
+      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); commentDraft = ''; fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
       catch (e) { OB.error(e); }
     }
 
@@ -314,11 +334,13 @@
       const task = getTask();
       const ok = await OB.confirm({ title: 'Удалить задачу?', html: `Задача <b>${esc(task.key)} — ${esc(task.title)}</b> будет удалена вместе с комментариями и историей. Это действие нельзя отменить.`, confirmText: 'Удалить задачу' });
       if (!ok) return;
-      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
+      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; commentDraft = ''; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
       catch (e) { OB.error(e); }
     }
 
     render();
+    OB.refresh().then(() => { if (!dirty && !commentDraft && OB.task(taskId) && OB.task(taskId).updated_at !== baseTask.updated_at) render(); }).catch(() => {});
+    if (activeTab === 'history') loadHistory();
   }
 
   function openCreateTask(opts = {}) {

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const norm = (params) => params.map(v => v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
 
@@ -153,14 +154,43 @@ CREATE TABLE IF NOT EXISTS usb_external_ids (
 );
 `;
 
+// Версия схемы хранится в PRAGMA user_version. Выпущенные миграции не меняйте — добавляйте новые в конец.
+const MIGRATIONS = [
+  SCHEMA,
+  `CREATE INDEX IF NOT EXISTS idx_history_task ON task_history(task_id);
+   CREATE INDEX IF NOT EXISTS idx_history_created ON task_history(created_at);
+   CREATE INDEX IF NOT EXISTS idx_comments_task ON comments(task_id);
+   CREATE INDEX IF NOT EXISTS idx_sessions_impersonated ON sessions(impersonated_by);`,
+];
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
 export class DB {
   constructor(file) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     this.file = file;
     this.d = new DatabaseSync(file);
-    this.d.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
-    this.d.exec(SCHEMA);
+    this.bootId = crypto.randomBytes(6).toString('hex');
+    try {
+      this.d.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+      this.migrate();
+      this.run('INSERT OR IGNORE INTO meta (key,value) VALUES (?,?)', 'instance_id', crypto.randomUUID());
+    } catch (e) { this.close(); throw e; }
   }
+  migrate() {
+    const current = this.get('PRAGMA user_version').user_version;
+    if (current > SCHEMA_VERSION) throw new Error(`База создана более новой версией «Орбиты» (схема ${current}, поддерживается ${SCHEMA_VERSION}). Обновите приложение.`);
+    if (current === SCHEMA_VERSION) return;
+    if (this.get("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='users'")) {
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
+      const backup = `${this.file}.schema${current}-${stamp}.bak`;
+      this.run('VACUUM INTO ?', backup);
+    }
+    for (let v = current; v < SCHEMA_VERSION; v++) {
+      this.tx(() => { this.d.exec(MIGRATIONS[v]); this.d.exec(`PRAGMA user_version = ${v + 1}`); });
+    }
+  }
+  /** Меняется при любой записи в базу через этот процесс; клиент сравнивает его при опросе. */
+  dataVersion() { return `${this.bootId}-${this.get('SELECT total_changes() AS n').n}`; }
   exec(sql) { return this.d.exec(sql); }
   get(sql, ...params) { return this.d.prepare(sql).get(...norm(params)); }
   all(sql, ...params) { return this.d.prepare(sql).all(...norm(params)); }

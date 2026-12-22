@@ -71,7 +71,7 @@ test('Android offline engine: импорт снимка, локальные пр
   const result = await call(admin, 'POST', '/api/usb/sync', pkg);
   assert.equal(result.result.conflicts.length, 0, JSON.stringify(result.result.conflicts));
   assert.equal(result.result.errors.length, 0, JSON.stringify(result.result.errors));
-  assert.ok(result.result.mappings['local-task-' + Math.abs(created.id)]);
+  assert.ok(result.result.mappings[pkg.changes.tasks.find(t => t.client_id).client_id]);
   assert.equal(result.data.tasks.find(t => t.id === taskId).spent_minutes, 150);
   assert.equal(result.data.tasks.find(t => t.id === taskId).title, 'Исходная задача (Android)');
   const serverNew = result.data.tasks.find(t => t.title === 'Новая задача с Android'); assert.ok(serverNew && serverNew.id > 0);

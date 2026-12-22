@@ -7,7 +7,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $tools = Join-Path $root '.android-tools'
 $node = (Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-if (-not $node) { $node = 'node.exe' }
+if (-not $node) { throw 'Node.js не найден в PATH.' }
 if (-not $SkipWebBuild) { & $node scripts\build-android.mjs; if ($LASTEXITCODE -ne 0) { throw 'build-android.mjs failed' } }
 $javaHome = Get-ChildItem $tools -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'bin\java.exe') } | Select-Object -First 1
 if (-not $javaHome) { $javaHome = Get-ChildItem (Join-Path $tools 'jdk21') -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'bin\java.exe') } | Select-Object -First 1 }
@@ -44,13 +44,20 @@ Copy-Item (Join-Path $build 'base.apk') (Join-Path $build 'unsigned.apk') -Force
 Write-Host '[6/8] zipalign'
 & $zipalign -f 4 (Join-Path $build 'unsigned.apk') (Join-Path $build 'aligned.apk'); if ($LASTEXITCODE -ne 0) { throw 'zipalign failed' }
 $signing = Join-Path $root 'android\signing'; New-Item -ItemType Directory -Force $signing | Out-Null
-$keystore = Join-Path $signing 'orbita-dev.keystore'; $pass = 'REMOVED'; $alias = 'orbita'
+$keystore = Join-Path $signing 'orbita-dev.keystore'; $alias = 'orbita'
+# Пароль ключа не хранится в репозитории: переменная ORBITA_KEYSTORE_PASS или файл рядом с ключом (папка signing/ в .gitignore).
+$passFile = Join-Path $signing 'keystore-password.txt'
+if ($env:ORBITA_KEYSTORE_PASS) { $pass = $env:ORBITA_KEYSTORE_PASS }
+elseif (Test-Path $passFile) { $pass = (Get-Content $passFile -Raw).Trim() }
+elseif (Test-Path $keystore) { throw "Ключ $keystore уже есть, но пароль не задан. Укажите его в ORBITA_KEYSTORE_PASS или в файле $passFile." }
+else { $pass = [guid]::NewGuid().ToString('N'); Set-Content -Path $passFile -Value $pass -Encoding ascii; Write-Host "Пароль нового ключа сохранён в $passFile" }
+$env:ORBITA_KS_PASS = $pass
 if (-not (Test-Path $keystore)) {
   Write-Host '[7/8] generate local signing key (development/self-distribution key)'
-  & $keytool -genkeypair -v -keystore $keystore -storepass $pass -keypass $pass -alias $alias -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Orbita Offline, OU=Office, O=Orbita, L=Local, C=RU'; if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
+  & $keytool -genkeypair -v -keystore $keystore -storepass:env ORBITA_KS_PASS -keypass:env ORBITA_KS_PASS -alias $alias -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Orbita Offline, OU=Office, O=Orbita, L=Local, C=RU'; if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
 } else { Write-Host '[7/8] using existing local signing key' }
 $out = Join-Path $root 'dist\Orbita-Android.apk'
-& $java -jar $apksigner sign --ks $keystore --ks-key-alias $alias --ks-pass "pass:$pass" --key-pass "pass:$pass" --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --out $out (Join-Path $build 'aligned.apk'); if ($LASTEXITCODE -ne 0) { throw 'apksigner sign failed' }
+& $java -jar $apksigner sign --ks $keystore --ks-key-alias $alias --ks-pass env:ORBITA_KS_PASS --key-pass env:ORBITA_KS_PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --out $out (Join-Path $build 'aligned.apk'); if ($LASTEXITCODE -ne 0) { throw 'apksigner sign failed' }
 Write-Host '[8/8] verify'
 & $java -jar $apksigner verify --verbose --print-certs $out; if ($LASTEXITCODE -ne 0) { throw 'apksigner verify failed' }
 $sizeMb = [math]::Round((Get-Item $out).Length / 1MB, 2)

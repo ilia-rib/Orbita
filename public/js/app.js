@@ -109,7 +109,7 @@
     root.querySelector('#off-import-btn').onclick = async () => {
       const errBox = root.querySelector('#off-import-error'); errBox.classList.add('hidden');
       const file = await OB.pickFile('.orbitasync,.json,application/json'); if (!file) return;
-      try { const text = await OB.readFile(file); let pkg; try { pkg = JSON.parse(text); } catch { throw new Error('Файл повреждён: некорректный JSON.'); } OB.offline.importSnapshot(pkg); OB.state = OB.offline.getState(); OB.screen = 'app'; if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); OB.success('Данные с компьютера загружены'); }
+      try { const text = await OB.readFile(file); let pkg; try { pkg = JSON.parse(text); } catch { throw new Error('Файл повреждён: некорректный JSON.'); } if (!await OB.importOfflinePackage(pkg)) return; OB.state = OB.offline.getState(); OB.screen = 'app'; if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); OB.success('Данные с компьютера загружены'); }
       catch (e) { errBox.textContent = e.message || 'Не удалось импортировать файл'; errBox.classList.remove('hidden'); }
     };
   };
@@ -171,7 +171,7 @@
     if (OB.mode !== 'offline') return;
     const el = document.querySelector('[data-role="offline-banner-text"]'); if (!el) return;
     const pending = OB.offline ? OB.offline.pendingCount() : 0;
-    el.textContent = pending ? `Автономный режим Android. Неотправленных изменений: ${pending}. Перенесите их на компьютер по USB.` : 'Автономный режим Android. Все изменения переданы на компьютер.';
+    el.textContent = pending ? `Автономный режим Android. Неотправленных изменений: ${pending}. Перенесите их на компьютер по USB.` : 'Автономный режим Android. Неотправленных изменений нет.';
   }
 
   function bindGlobalSearch(root) {
@@ -258,6 +258,27 @@
       e.preventDefault(); const inp = document.getElementById('global-search'); if (inp) { inp.focus(); inp.select(); }
     }
   });
+
+  // Чужие изменения подтягиваются сами: сервер отвечает «без изменений», пока версия данных прежняя.
+  const POLL_MS = 15000;
+  let renderedVersion = null, polling = false;
+  function canRerender() {
+    const a = document.activeElement;
+    return !OB.modalStack.length && !document.querySelector('#content .dragging') && !(a && a.closest('#content') && a.matches('input, textarea, select'));
+  }
+  async function poll() {
+    if (polling || OB.mode === 'offline' || OB.screen !== 'app' || !OB.state || document.hidden) return;
+    polling = true;
+    try {
+      if (renderedVersion === null) renderedVersion = OB.state.version;
+      await OB.refresh();
+      // Не перерисовываем экран под руками: дождёмся, пока закроют окно или закончат ввод.
+      if (OB.screen === 'app' && OB.state && OB.state.version !== renderedVersion && canRerender()) { renderedVersion = OB.state.version; OB.rerender(); }
+    } catch { /* сервер временно недоступен — повторим позже */ }
+    finally { polling = false; }
+  }
+  setInterval(poll, POLL_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
   async function boot() {
     OB.screen = 'boot';
