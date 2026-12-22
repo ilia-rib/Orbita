@@ -57,7 +57,7 @@ if (-not (Test-Path $keystore)) {
   & $keytool -genkeypair -v -keystore $keystore -storepass:env ORBITA_KS_PASS -keypass:env ORBITA_KS_PASS -alias $alias -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Orbita Offline, OU=Office, O=Orbita, L=Local, C=RU'; if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
 } else { Write-Host '[7/8] using existing local signing key' }
 $out = Join-Path $root 'dist\Orbita-Android.apk'
-& $java -jar $apksigner sign --ks $keystore --ks-key-alias $alias --ks-pass env:ORBITA_KS_PASS --key-pass env:ORBITA_KS_PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --out $out (Join-Path $build 'aligned.apk'); if ($LASTEXITCODE -ne 0) { throw 'apksigner sign failed' }
+& $java -jar $apksigner sign --ks $keystore --ks-key-alias $alias --ks-pass env:ORBITA_KS_PASS --key-pass env:ORBITA_KS_PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out $out (Join-Path $build 'aligned.apk'); if ($LASTEXITCODE -ne 0) { throw 'apksigner sign failed' }
 Write-Host '[8/8] verify'
 & $java -jar $apksigner verify --verbose --print-certs $out; if ($LASTEXITCODE -ne 0) { throw 'apksigner verify failed' }
 $sizeMb = [math]::Round((Get-Item $out).Length / 1MB, 2)
