@@ -1,0 +1,56 @@
+name: Релиз
+# Релиз выходит, когда в main появляется файл releases/<версия>.md с описанием.
+# Версия должна совпадать с package.json и AndroidManifest.xml. Готовый релиз не перезаписывается.
+on:
+  push:
+    branches: [main]
+    paths: ['releases/*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Проверить версию
+        id: v
+        run: |
+          v=$(node -p "require('./package.json').version")
+          grep -q "android:versionName=\"$v\"" android/AndroidManifest.xml || { echo "::error::Версия в AndroidManifest.xml не $v"; exit 1; }
+          test -s "releases/$v.md" || { echo "::error::Нет описания releases/$v.md"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Тесты
+        run: npm install --no-save --no-package-lock playwright && npx playwright install --with-deps chromium && npm test
+      - name: Собрать файлы
+        run: bash scripts/build-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: out
+      - name: Опубликовать
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Релиз v$V уже есть, ничего не меняю"; exit 0; fi
+          gh release create "v$V" out/Orbita-Windows.zip out/Orbita-Android.apk out/Orbita-Android.html \
+            --target "$GITHUB_SHA" --title "Орбита $V" --notes-file out/NOTES.md
