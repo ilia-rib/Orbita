@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.4.0';
+  OB.VERSION = '1.5.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -146,6 +146,11 @@
   OB.canEdit = (pid) => ['member', 'manager'].includes(OB.projectRole(pid));
   /** Право менять сам проект; на телефоне оно есть, а настройка полей, статусов и участников — только на компьютере. */
   OB.canEditProject = (pid) => OB.projectRole(pid) === 'manager';
+  /** Право менять все поля задачи; остальным участникам доступен только статус. В снимках до 1.5.0 признака нет. */
+  OB.canEditTask = (t) => OB.canEdit(t.project_id) && t.can_edit !== false;
+  OB.controlNames = (t) => (t.control_ids || []).map(OB.user).filter(Boolean).map(u => u.display_name).join(', ') || 'руководители проекта';
+  /** Руководитель проекта, если его можно указать в поле «Контроль». */
+  OB.defaultControl = (pid) => { const p = OB.project(pid), u = p && OB.user(p.lead_id); return u && u.active && u.role !== 'reader' ? [u.id] : []; };
   OB.editableProjects = () => (OB.state ? OB.state.projects.filter(p => !p.archived && OB.canEdit(p.id)) : []);
   OB.assigneeIds = (t) => t.assignee_ids || (t.assignee_id ? [t.assignee_id] : []);
   OB.assignees = (t) => OB.assigneeIds(t).map(OB.user).filter(Boolean);
@@ -386,6 +391,9 @@
     if (field === 'priority') return 'Приоритет';
     if (field === 'assignee_id') return 'Исполнитель';
     if (field === 'assignee_ids') return 'Исполнители';
+    if (field === 'control_ids') return 'Контроль';
+    if (field === 'moved') return 'Проект';
+    if (field && field.startsWith('lost.')) return `Поле «${field.slice(5)}» (нет в новом проекте)`;
     if (field === 'visibility') return 'Видимость';
     if (field === 'attachment') return 'Добавлен файл';
     if (field === 'attachment_deleted') return 'Удалён файл';
@@ -417,7 +425,7 @@
     if (val === null || val === undefined || val === '') return '—';
     if (field === 'status_id') { const s = OB.status(val); return s ? s.name : val; }
     if (field === 'priority') return (OB.PRIORITIES[val] || {}).label || val;
-    if (field === 'assignee_ids') { try { return JSON.parse(val).map(id => { const u = OB.user(id); return u ? u.display_name : id; }).join(', ') || '—'; } catch { return val; } }
+    if (field === 'assignee_ids' || field === 'control_ids') { try { return JSON.parse(val).map(id => { const u = OB.user(id); return u ? u.display_name : id; }).join(', ') || '—'; } catch { return val; } }
     if (field === 'visibility') return val === 'restricted' ? 'только выбранные' : 'все участники проекта';
     if (field === 'parent_id') { const t = OB.task(val); return t ? t.key : `#${val}`; }
     if (field === 'link') { let l; try { l = JSON.parse(val); } catch { return val; } const t = OB.task(l.task_id), type = OB.LINK_TYPES.find(x => x.value === l.type); return `${type ? type.label.toLowerCase() : l.type} ${t ? `${t.key} · ${t.title}` : '(задача удалена или недоступна)'}`; }

@@ -11,9 +11,12 @@ import { registerFiles } from './src/files.mjs';
 import { registerFeedback } from './src/feedback.mjs';
 import { registerLinks } from './src/links.mjs';
 import { registerSync } from './src/sync.mjs';
+import { registerWorkflow } from './src/workflow.mjs';
+import { createDesktopWatch } from './src/desktop.mjs';
+import { revokeStaleDesks } from './src/auth.mjs';
 import { VERSION, APP_NAME } from './src/util.mjs';
 import { createLogger } from './src/log.mjs';
-import { pruneAudit, SCHEMA_VERSION } from './src/db.mjs';
+import { audit, pruneAudit, SCHEMA_VERSION } from './src/db.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,8 +68,18 @@ export async function startServer(options = {}) {
   catch (e) { log.error('server', 'Не удалось открыть базу', {}, e); throw e; }
   const host = options.host ?? '0.0.0.0';
   let port = options.port ?? 4380;
-  const api = createApi({ db, dataDir, port, host, log });
-  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerSync]) register(api, { db });
+  // Слежение за сеансами Windows; options.desktop подменяет его в тестах.
+  const desktop = process.platform === 'win32' || options.desktop ? createDesktopWatch({
+    log, ...(options.desktop || {}),
+    onChange: () => {
+      const ended = revokeStaleDesks(db, (d) => desktop.same(d));
+      if (!ended.length) return;
+      for (const s of ended) audit(db, s.impersonated_by || s.user_id, 'session_end', 'user', s.user_id, 'Сеанс Windows отключён, завершён или к нему подключились заново');
+      log.info('desktop', 'Входы администратора завершены: сменился сеанс Windows', { count: ended.length });
+    },
+  }) : null;
+  const api = createApi({ db, dataDir, port, host, log, desktop });
+  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerWorkflow, registerSync]) register(api, { db });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -130,7 +143,7 @@ export async function startServer(options = {}) {
     try { await listen(); break; } catch (err) {
       if (err.code === 'EADDRINUSE' && port < lastPort) { port++; continue; }
       log.error('server', 'Не удалось занять порт', { host, port }, err);
-      db.close(); throw err;
+      desktop?.close(); db.close(); throw err;
     }
   }
   const actualPort = server.address().port;
@@ -140,7 +153,7 @@ export async function startServer(options = {}) {
   if (db.migratedFrom) log.info('server', 'Схема базы обновлена', { from: db.migratedFrom.schema, to: SCHEMA_VERSION, backup: db.migratedFrom.backup });
   log.info('server', 'Сервер запущен', { version: VERSION, node: process.version, platform: process.platform, host, port: actualPort, data: dataDir });
   const prune = () => {
-    try { const n = pruneAudit(db); if (n) log.info('audit', 'Удалены старые записи журнала действий', { count: n }); }
+    try { db.run('DELETE FROM notifications WHERE created_at<?', new Date(Date.now() - 90 * 86400000).toISOString()); const n = pruneAudit(db); if (n) log.info('audit', 'Удалены старые записи журнала действий', { count: n }); }
     catch (e) { log.error('audit', 'Не удалось очистить журнал действий', {}, e); }
   };
   prune();
@@ -149,6 +162,7 @@ export async function startServer(options = {}) {
     log, server, db, api, port: actualPort, host, dataDir, localUrl, lanUrls,
     async close() {
       clearInterval(pruneTimer);
+      desktop?.close();
       // Незавершённые соединения не должны задерживать остановку: при закрытии окна Windows даёт несколько секунд.
       const force = setTimeout(() => server.closeAllConnections(), 2000);
       await new Promise(resolve => server.close(resolve));

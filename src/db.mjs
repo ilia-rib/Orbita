@@ -27,7 +27,7 @@ export const FIELD_SEEDS = [
 export const DEFAULT_STATUSES = [
   { name: 'К выполнению', color: '#64748b', category: 'todo', wip_limit: null },
   { name: 'В работе', color: '#2563eb', category: 'in_progress', wip_limit: 5 },
-  { name: 'На проверке', color: '#8b5cf6', category: 'in_progress', wip_limit: null },
+  { name: 'На проверке', color: '#8b5cf6', category: 'in_progress', wip_limit: null, review: true },
   { name: 'Готово', color: '#16a34a', category: 'done', wip_limit: null },
 ];
 
@@ -254,6 +254,28 @@ const MIGRATIONS = [
    );
    CREATE INDEX idx_task_links_to ON task_links(to_id);
    CREATE INDEX idx_tasks_parent ON tasks(parent_id);`,
+  // 1.5.0: контроль задач, статус проверки, уведомления, привязка входа администратора к сеансу Windows, новые поля личных данных.
+  // Администраторы входят заново: у прежних входов сеанс Windows неизвестен.
+  `CREATE TABLE task_controllers (
+     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (task_id, user_id)
+   );
+   CREATE INDEX idx_task_controllers_user ON task_controllers(user_id);
+   INSERT INTO task_controllers (task_id,user_id,position) SELECT t.id,p.lead_id,0 FROM tasks t JOIN projects p ON p.id=t.project_id WHERE p.lead_id IS NOT NULL;
+   ALTER TABLE statuses ADD COLUMN review INTEGER NOT NULL DEFAULT 0;
+   UPDATE statuses SET review=1 WHERE id IN (SELECT MIN(id) FROM statuses WHERE category<>'done' AND name LIKE '%роверк%' GROUP BY project_id);
+   CREATE TABLE notifications (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, read_at TEXT
+   );
+   CREATE INDEX idx_notifications_user ON notifications(user_id, id);
+   CREATE INDEX idx_notifications_task ON notifications(task_id);
+   ALTER TABLE sessions ADD COLUMN desk TEXT;
+   DELETE FROM sessions WHERE impersonated_by IS NOT NULL OR user_id IN (SELECT id FROM users WHERE role='admin');
+   UPDATE user_personal SET data=json_remove(json_set(data,
+     '$.passport', trim(COALESCE(json_extract(data,'$.passport_series'),'') || ' ' || COALESCE(json_extract(data,'$.passport_number'),'')),
+     '$.clearance', trim(COALESCE(json_extract(data,'$.clearance_number'),'') || COALESCE(' от ' || strftime('%d.%m.%Y', NULLIF(json_extract(data,'$.clearance_date'),'')),''))),
+     '$.passport_series','$.passport_number','$.clearance_number','$.clearance_date') WHERE json_valid(data);`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
@@ -327,8 +349,8 @@ export function createProjectScaffold(db, { departmentId, key, name, description
   const projectId = p.id;
   let pos = 0;
   for (const s of DEFAULT_STATUSES) {
-    db.run(`INSERT INTO statuses (project_id,name,color,category,position,wip_limit,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
-      projectId, s.name, s.color, s.category, pos, s.wip_limit, ts, ts);
+    db.run(`INSERT INTO statuses (project_id,name,color,category,position,wip_limit,review,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
+      projectId, s.name, s.color, s.category, pos, s.wip_limit, s.review ? 1 : 0, ts, ts);
     pos += 1;
   }
   seedDefaultFields(db, projectId, ts);

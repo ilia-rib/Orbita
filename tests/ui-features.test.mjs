@@ -67,7 +67,7 @@ test('Задача: несколько исполнителей, файлы, о�
   const { login, admin, state, users, ok, project, errors } = await open(t); for (const u of Object.values(users)) await ok('POST', `/api/projects/${project.id}/members`, { user_id: u.id });
   const page = await login(admin); await page.go('tasks'); await page.click('#top-new-task'); await page.fill('[name="title"]', 'Общая'); await pick(page, 'assignee', users.boris.id); await pick(page, 'assignee', users.anna.id); await page.shot('task-new'); await page.click('.modal [type="submit"]'); await page.waitForSelector('.drawer'); await done(page);
   let task = (await state()).tasks[0]; assert.deepEqual(task.assignee_ids, [users.boris.id, users.anna.id]);
-  await page.shot('task'); await page.locator('.drawer [data-picker="assignee"] summary').click(); await page.locator(`.drawer [data-picker-value][value="${users.boris.id}"]`).uncheck(); await page.click('[data-role="save-task"]'); await done(page);
+  await page.shot('task'); await page.locator('.drawer [data-picker="assignee"] summary').click(); await page.locator(`.drawer [data-picker="assignee"] [data-picker-value][value="${users.boris.id}"]`).uncheck(); await page.click('[data-role="save-task"]'); await done(page);
   assert.deepEqual((await state()).tasks[0].assignee_ids, [users.anna.id]);
   await page.fill('.drawer [data-fkey="description"]', 'черновик');
   await page.click('[data-tab="files"]'); const chooser = page.waitForEvent('filechooser'); await page.click('[data-file-add]'); await (await chooser).setFiles([{ name: 'Смета «1».txt', mimeType: 'text/plain', buffer: Buffer.from('итого') }, { name: 'b.bin', mimeType: '', buffer: Buffer.from([0, 1]) }]);
@@ -83,10 +83,10 @@ test('Личные данные: ввод, возраст, текст, дост�
   const { login, admin, users, errors } = await open(t); const page = await login(users.anna.token); await page.go('dashboard');
   await page.click('[data-open-profile]'); await page.shot('profile'); await page.fill('[data-name="middle_name"]', 'Петровна'); await page.click('[data-p-save]'); await done(page);
   await page.click('[data-open-profile]'); await page.click('[data-p-personal]'); const y = new Date().getFullYear();
-  await page.fill('[data-pd="birth_date"]', `${y - 41}-01-01`); await page.fill('[data-pd="passport_series"]', '4510'); await page.fill('[data-pd="passport_number"]', '123456'); await page.selectOption('[data-pd="marital_status"]', 'married');
+  await page.fill('[data-pd="birth_date"]', `${y - 41}-01-01`); await page.fill('[data-pd="passport"]', '4510 123456'); await page.selectOption('[data-pd="marital_status"]', 'married');
   await page.click('[data-child-add]'); await page.fill('[data-child-name]', 'Маша'); await page.fill('[data-child-date]', `${y - 5}-01-01`); assert.equal(await page.textContent('[data-child-age]'), '5 лет'); await page.shot('personal-edit'); await page.click('[data-pd-save]'); await done(page);
   await page.shot('personal'); const dl = page.waitForEvent('download'); await page.click('[data-pd-file]'); const text = fs.readFileSync(await (await dl).path(), 'utf8');
-  for (const x of ['Отчество: Петровна', 'Серия и номер: 4510 123456', '(41 год)', '1. Маша: 01.01.', '(5 лет)', 'женат (замужем)']) assert.ok(text.includes(x), x + '\n' + text);
+  for (const x of ['Отчество: Петровна', 'Серия и номер паспорта: 4510 123456', '(41 год)', '1. Маша: 01.01.', '(5 лет)', 'женат (замужем)']) assert.ok(text.includes(x), x + '\n' + text);
   const boss = await login(admin); await boss.go('admin'); await boss.locator(`[data-personal="${users.anna.id}"]`).click(); await pick(boss, 'personal-viewers', users.boris.id); await boss.click('[data-pd-access]'); await done(boss);
   const boris = await login(users.boris.token); await boris.go('dashboard'); await boris.click('[data-open-profile]'); await boris.selectOption('[data-p-others]', String(users.anna.id)); await boris.waitForSelector('.kv'); assert.match(await boris.textContent('.modal'), /4510 123456/); assert.equal(await boris.locator('[data-pd-edit]').count(), 0);
   assert.deepEqual(errors, []);

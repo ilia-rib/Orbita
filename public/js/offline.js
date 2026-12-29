@@ -3,12 +3,12 @@
   const OB = window.Orbita;
   const KEY = 'orbita_offline_v1';
   const FORMAT = 'orbita-usb-sync', VERSION = 1;
-  const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
+  const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_ids', 'control_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
   const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
-  // Разделы, которых не было до 1.3.0 и 1.4.0: в старых данных и снимках их нет.
-  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links'];
+  // Разделы, которых не было до 1.3.0, 1.4.0 и 1.5.0: в старых данных и снимках их нет.
+  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links', 'notifications'];
   const COLLECTIONS = [
     { name: 'projects', entity: 'project', keys: PROJECT_KEYS },
     { name: 'tasks', entity: 'task', keys: TASK_KEYS },
@@ -367,14 +367,16 @@
     if (!statuses.length) throw err('В проекте нет статусов');
     const s = body.status_id ? statuses.find(x => x.id === Number(body.status_id)) : statuses[0]; if (!s) throw err('Статус не принадлежит проекту');
     const ts = now(); const numNext = (p.next_task_number || (Math.max(0, ...state.tasks.filter(t => t.project_id === pid).map(t => t.number || 0)) + 1)); p.next_task_number = numNext + 1; p.updated_at = ts;
-    const id = nextLocalId(); const assignees = assigneesFrom(body) || []; const done = s.category === 'done';
+    const chosen = (body.control_ids || []).map(Number).filter(Boolean), control = chosen.length ? chosen : OB.defaultControl(pid), full = control.length ? control.includes(state.me.id) : OB.canEditProject(pid);
+    const review = s.category === 'done' && !full ? reviewStatus(pid) : null, target = review || s;
+    const id = nextLocalId(); const assignees = assigneesFrom(body) || []; const done = target.category === 'done';
     const task = {
       id, _clientId: 'local-task-' + uuid(), project_id: pid, number: numNext, key: `${p.key}-${numNext}`, title, description: String(body.description || ''),
-      status_id: s.id, priority: ['low', 'normal', 'high', 'critical'].includes(body.priority) ? body.priority : 'normal', assignee_id: assignees[0] || null, assignee_ids: assignees, reporter_id: state.me.id, visibility: 'project', viewer_user_ids: [], viewer_group_ids: [],
-      start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: body.actual_date || (done ? today() : null),
+      status_id: target.id, control_ids: control, can_edit: full, priority: ['low', 'normal', 'high', 'critical'].includes(body.priority) ? body.priority : 'normal', assignee_id: assignees[0] || null, assignee_ids: assignees, reporter_id: state.me.id, visibility: 'project', viewer_user_ids: [], viewer_group_ids: [],
+      start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: (full && body.actual_date) || (done ? today() : null),
       assigned_at: assignees.length ? ts : null, completed_at: done ? ts : null, estimate_minutes: Number(body.estimate_minutes) || 0, spent_minutes: Number(body.spent_minutes) || 0,
       tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: withDefaults(pid, cleanCustomForTask(pid, body.custom)),
-      position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === s.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, created_at: ts, updated_at: ts,
+      position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === target.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, created_at: ts, updated_at: ts,
       auto_elapsed_minutes: null,
     };
     refreshTaskAuto(task);
@@ -382,16 +384,22 @@
     state.tasks.push(task); historyPush(id, 'created', null, task.key); save();
     return task;
   }
+  /** Статус проверки. Если его в проекте нет, задачу переведёт сервер: он создаст статус при обмене. */
+  function reviewStatus(pid) { return state.statuses.filter(s => s.project_id === pid && s.review && s.category !== 'done').sort((a, b) => a.position - b.position)[0] || null; }
   function patchTask(id, b) {
-    const t = requireTask(id); requireWrite(t.project_id); const ts = now();
+    const t = requireTask(id); requireWrite(t.project_id); const ts = now(); let review = false;
+    if (t.can_edit === false && Object.keys(b).some(k => !['status_id', 'position', 'base'].includes(k))) throw err('Вы можете менять только статус задачи: остальные поля меняет пользователь из поля «Контроль»', 403);
+    if (b.control_ids !== undefined && !b.control_ids.length) throw err('В поле «Контроль» должен остаться хотя бы один пользователь');
     const set = (field, value) => { if (norm(t[field]) === norm(value)) return false; historyPush(id, field, t[field], value); t[field] = value; return true; };
     if (b.title !== undefined) { const v = String(b.title).trim(); if (!v) throw err('Название задачи не может быть пустым'); set('title', v); }
     if (b.description !== undefined) set('description', String(b.description || ''));
     if (b.status_id !== undefined) {
-      const ns = state.statuses.find(s => s.id === Number(b.status_id) && s.project_id === t.project_id); if (!ns) throw err('Статус не принадлежит проекту');
-      const os = state.statuses.find(s => s.id === t.status_id); set('status_id', ns.id);
+      let ns = state.statuses.find(s => s.id === Number(b.status_id) && s.project_id === t.project_id); if (!ns) throw err('Статус не принадлежит проекту');
+      const os = state.statuses.find(s => s.id === t.status_id);
+      if (t.can_edit === false && ns.category === 'done' && os?.category !== 'done') { const r = reviewStatus(t.project_id); if (r) { ns = r; review = true; } }
+      set('status_id', ns.id);
       if (ns.category === 'done' && os?.category !== 'done') { t.completed_at = ts; historyPush(id, 'completed_at', null, ts); if (!t.actual_date) { t.actual_date = today(); historyPush(id, 'actual_date', null, t.actual_date); } }
-      if (ns.category !== 'done' && os?.category === 'done') { historyPush(id, 'completed_at', t.completed_at, null); t.completed_at = null; }
+      if (ns.category !== 'done' && os?.category === 'done') { historyPush(id, 'completed_at', t.completed_at, null); t.completed_at = null; set('actual_date', null); }
     }
     if (b.priority !== undefined) { if (!OB.PRIORITIES[b.priority]) throw err('Некорректный приоритет'); set('priority', b.priority); }
     if (b.type !== undefined) set('type', b.type);
@@ -401,6 +409,7 @@
       t.assignee_ids = ids; t.assignee_id = ids[0] || null;
       if (!ids.some(x => old.includes(x))) { t.assigned_at = ids.length ? ts : null; historyPush(id, 'assigned_at', null, t.assigned_at); }
     }
+    if (b.control_ids !== undefined && set('control_ids', b.control_ids.map(Number))) t.can_edit = t.control_ids.includes(state.me.id);
     for (const k of ['start_date', 'due_date', 'planned_date', 'actual_date']) if (b[k] !== undefined) set(k, b[k] || null);
     if (b.estimate_minutes !== undefined) set('estimate_minutes', Number(b.estimate_minutes) || 0);
     if (b.spent_minutes !== undefined) set('spent_minutes', Number(b.spent_minutes) || 0);
@@ -408,10 +417,10 @@
     if (b.archived !== undefined) set('archived', b.archived ? 1 : 0);
     if (b.tags !== undefined) set('tags', Array.isArray(b.tags) ? b.tags : String(b.tags).split(',').map(x => x.trim()).filter(Boolean));
     if (b.custom !== undefined) { const current = { ...(t.custom || {}) }; const changes = cleanCustomForTask(t.project_id, b.custom); for (const [k, v] of Object.entries(changes)) { if (norm(current[k]) !== norm(v)) { historyPush(id, 'custom.' + k, current[k], v); current[k] = v; } } t.custom = current; }
-    refreshTaskAuto(t); t.updated_at = ts; save(); return { ok: true };
+    refreshTaskAuto(t); t.updated_at = ts; save(); return { ok: true, review };
   }
   function deleteTask(id) {
-    const t = requireTask(id); requireWrite(t.project_id); if (t.reporter_id !== state.me.id) throw err('Удалить задачу может её автор, руководитель проекта или администратор', 403);
+    const t = requireTask(id); requireWrite(t.project_id); if (!(t.can_edit === undefined ? t.reporter_id === state.me.id : t.can_edit || OB.canEditProject(t.project_id))) throw err('Удалить задачу может пользователь из поля «Контроль», руководитель проекта или администратор', 403);
     const idx = findIndex(state.tasks, id); const removed = state.tasks[idx];
     state.tasks.splice(idx, 1); state.comments = state.comments.filter(c => c.task_id !== t.id); state.history = state.history.filter(h => h.task_id !== t.id);
     trackDeletion('tasks', removed, db.base.taskUpdatedAt?.[removed.id]);
@@ -460,6 +469,7 @@
     else if (m === 'POST' && path === '/api/auth/logout') result = { ok: true };
     else if (m === 'POST') {
       if (path === '/api/tasks') result = createTask(body || {});
+      else if (path === '/api/notifications/read') { for (const n of state.notifications) if (!n.read_at && (!body.ids || body.ids.includes(n.id))) n.read_at = ts; save(); result = { ok: true }; }
       else if (path === '/api/notes') result = createNote(body || {});
       else if (path === '/api/events') result = createEvent(body || {});
       else if (path === '/api/feedback') result = createFeedback(body || {});

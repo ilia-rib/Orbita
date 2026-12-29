@@ -91,7 +91,7 @@ test('Орбита: полный сценарий API, права, автоза�
   assert.equal(r.status, 200);
 
   // Создание задачи с кастомным полем
-  r = await call(ivanToken, 'POST', '/api/tasks', { project_id: projectId, title: 'Настроить резервное копирование', status_id: todo.id, priority: 'high', description: 'Проверить восстановление из копии', due_date: '2027-01-15', estimate_minutes: 480, custom: { [customKey]: 'Средняя' }, tags: ['инфраструктура', 'важно'] });
+  r = await call(ivanToken, 'POST', '/api/tasks', { project_id: projectId, title: 'Настроить резервное копирование', control_ids: [1, ivanId], status_id: todo.id, priority: 'high', description: 'Проверить восстановление из копии', due_date: '2027-01-15', estimate_minutes: 480, custom: { [customKey]: 'Средняя' }, tags: ['инфраструктура', 'важно'] });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const taskId = r.data.id;
   assert.equal(r.data.key, 'DEV-1');

@@ -120,7 +120,7 @@ test('Журнал в интерфейсе: «от имени», фильтр, �
   await ok('POST', `/api/projects/${project.id}/members`, { user_id: ivan.id, role: 'member' });
   await enter(); await page.evaluate(() => { location.hash = '#/admin'; });
   await page.click(`[data-impersonate="${ivan.id}"]`); await page.click('[data-yes]'); await page.waitForSelector('[data-action="exit-impersonation"]');
-  const made = await page.evaluate(async (p) => { const r = await window.Orbita.api('POST', '/api/tasks', { project_id: p, title: '=Чужая' }); await window.Orbita.refresh(); window.Orbita.openTask(r.id); return r.id; }, project.id);
+  const made = await page.evaluate(async ([p, me]) => { const r = await window.Orbita.api('POST', '/api/tasks', { project_id: p, title: '=Чужая', control_ids: [me] }); await window.Orbita.refresh(); window.Orbita.openTask(r.id); return r.id; }, [project.id, ivan.id]);
   await page.click('[data-tab="history"]'); assert.match(await page.textContent('.history-item'), /Админ \(администратор\) от имени Иван/);
   await page.evaluate((i) => window.Orbita.api('DELETE', '/api/tasks/' + i), made);
   await page.evaluate(() => window.Orbita.closeAllModals()); await page.click('[data-action="exit-impersonation"]');

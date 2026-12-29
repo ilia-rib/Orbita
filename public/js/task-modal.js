@@ -22,7 +22,7 @@
     }
     if (field.builtin && field.key === 'assignee') {
       const pid = opts.projectId || opts.task?.project_id;
-      return OB.pickerHTML('assignee', OB.assigneeItems(pid, v || []), v || [], { empty: 'Не назначен' });
+      return OB.pickerHTML('assignee', OB.assigneeItems(pid, v || []), v || [], { empty: 'Не назначен', disabled: !!opts.task && !OB.canEditTask(opts.task) });
     }
     if (field.type === 'user') {
       return `<select class="select${small}" ${common}>${OB.userOptions(v, 'Не назначен')}</select>`;
@@ -199,8 +199,8 @@
       const typeField = OB.projectFields(task.project_id).find(f => f.builtin && f.key === 'type');
       const typeOpt = typeField ? (typeField.options || []).find(o => o.value === task.type) : null;
       const { left, right } = makeTaskLayout(OB.state, task);
-      const editable = canEdit(task), files = OB.filesOf({ task_id: task.id });
-      const canDelete = editable && (OB.isAdmin() || OB.canManage(task.project_id) || (OB.me() && task.reporter_id === OB.me().id));
+      const editable = canEdit(task), full = OB.canEditTask(task), files = OB.filesOf({ task_id: task.id });
+      const canDelete = editable && (OB.canManage(task.project_id) || (task.can_edit === undefined ? task.reporter_id === OB.me().id : full));
       let body = '';
       if (tab === 'details') {
         const leftHtml = left.map(f => {
@@ -213,8 +213,10 @@
         const mainFields = left.filter(f => f.builtin && ['description', 'tags'].includes(f.key)).map(f => f.key === 'description'
           ? `<div class="detail-section"><h4>${esc(f.label)}</h4>${renderFieldControl(f, task.description || '', { task, projectId: task.project_id, rows: 7 })}</div>`
           : `<div class="detail-section"><h4>${esc(f.label)}</h4>${renderFieldControl(f, task.tags || [], { task, projectId: task.project_id })}</div>`).join('');
-        const rightHtml = right.map(f => metaField(f, task)).join('');
-        body = `<div class="drawer-body"><div class="drawer-layout">
+        const control = `<div class="field"><label>Контроль</label>${OB.pickerHTML('control', OB.assigneeItems(task.project_id, task.control_ids || []), task.control_ids || [], { empty: 'Руководители проекта', disabled: !full })}</div>`;
+        const at = right.findIndex(f => f.key === 'assignee') + 1;
+        const rightHtml = right.slice(0, at).map(f => metaField(f, task)).join('') + (task.control_ids ? control : '') + right.slice(at).map(f => metaField(f, task)).join('');
+        body = `<div class="drawer-body">${editable && !full ? `<div class="alert alert-info mb-12">${OB.icon('lock', 16)}<div>Вы можете менять статус, писать комментарии и добавлять файлы. Остальные поля меняет: <b>${esc(OB.controlNames(task))}</b>. Когда вы завершите задачу, она уйдёт на проверку.</div></div>` : ''}<div class="drawer-layout">
           <div class="detail-section" data-role="left-fields">
             ${mainFields}
             <div class="detail-section"><div class="detail-fields-grid">${left.filter(f => !f.builtin).map(f => `<div class="field"><label>${esc(f.label)}${f.is_required ? ' <span class="req">*</span>' : ''}</label>${renderFieldControl(f, taskValue(task, f), { task, projectId: task.project_id, rows: 2 })}${f.description ? `<span class="hint">${esc(f.description)}</span>` : ''}</div>`).join('')}</div></div>
@@ -260,8 +262,8 @@
       }
       const tabBtn = (id, label, ic, badge) => `<button class="drawer-tab ${tab === id ? 'active' : ''}" data-tab="${id}">${OB.icon(ic, 15)} ${label}${badge !== undefined ? ` <span class="pill-count">${badge}</span>` : ''}</button>`;
       return `<div class="drawer-head">
-        <div class="grow"><div class="keys"><span class="task-key">${esc(task.key)}</span>${project ? `<span class="muted small">${esc(project.name)}</span>` : ''}${typeOpt ? `<span class="badge badge-outline">${esc(typeOpt.label)}</span>` : ''}</div>
-          <textarea class="title-input" data-role="title" rows="1" ${canEdit(task) ? '' : 'disabled'}>${esc(task.title)}</textarea>
+        <div class="grow"><div class="keys"><span class="task-key">${esc(task.key)}</span>${project ? `<span class="muted small">${esc(project.name)}</span>` : ''}${full && OB.mode !== 'offline' && OB.editableProjects().some(p => p.id !== task.project_id) ? '<button type="button" class="link-btn small" data-role="move-task">Сменить проект</button>' : ''}${typeOpt ? `<span class="badge badge-outline">${esc(typeOpt.label)}</span>` : ''}</div>
+          <textarea class="title-input" data-role="title" rows="1" ${full ? '' : 'disabled'}>${esc(task.title)}</textarea>
           <div class="meta-list" style="margin-top:4px">${status ? OB.statusChip(status) : ''}${OB.priorityHTML(task.priority)}${task.due_date ? `<span class="${OB.isOverdue(task) ? 'overdue-text' : ''}">${OB.icon('calendar', 13)} ${OB.fmtDate(task.due_date, { year: true })}</span>` : ''}${OB.assigneesHTML(task, { withName: true })}${task.visibility === 'restricted' ? `<span title="Задачу видят только выбранные">${OB.icon('lock', 13)} Ограниченный доступ</span>` : ''}${editable ? '' : '<span class="badge badge-neutral">Только просмотр</span>'}</div>
         </div>
         <button class="icon-btn" data-role="close-drawer" aria-label="Закрыть">${OB.icon('x', 20)}</button>
@@ -276,7 +278,7 @@
     }
 
     function canEdit(task) { return OB.canEdit(task.project_id); }
-    function canShare(task) { return OB.mode !== 'offline' && canEdit(task) && (OB.canManage(task.project_id) || task.reporter_id === OB.me().id); }
+    function canShare(task) { return OB.mode !== 'offline' && OB.canEditTask(task); }
 
     function markDirty() { dirty = true; const t = ref.dialog.querySelector('[data-role="title"]'); if (t) titleDraft = t.value; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
 
@@ -291,7 +293,8 @@
       }
       el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; render(); if (activeTab === 'history') loadHistory(); });
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
-      if (!canEdit(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { i.disabled = true; });
+      if (!OB.canEditTask(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { if (!(canEdit(task) && i.dataset.builtin === 'status')) i.disabled = true; });
+      el.querySelector('[data-role="move-task"]')?.addEventListener('click', () => { if (dirty) { OB.toast('Сначала сохраните изменения в карточке', 'error'); return; } moveTask(task, () => { fullHistory = null; render(); }); });
       el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
       el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
       el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
@@ -336,12 +339,14 @@
           if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) { customChanges[f.key] = read; customBase[f.key] = (task.custom || {})[f.key] ?? null; }
         }
       }
+      const control = readPicker(form, 'control');
+      if (control && JSON.stringify(control) !== JSON.stringify(task.control_ids || [])) { patch.control_ids = control; base.control_ids = task.control_ids || []; }
       if (Object.keys(customChanges).length) { patch.custom = customChanges; base.custom = customBase; }
       if (!Object.keys(patch).length) { dirty = false; OB.toast('Изменений нет'); return; }
       const btn = el.querySelector('[data-role="save-task"]'); if (btn) { btn.disabled = true; btn.innerHTML = 'Сохраняем…'; }
       try {
-        await OB.api('PATCH', '/api/tasks/' + task.id, overwrite ? patch : { ...patch, base });
-        dirty = false; fullHistory = null; await OB.refresh(); render(); if (activeTab === 'history') loadHistory(); OB.success('Задача сохранена'); OB.rerender && OB.rerender();
+        const saved = await OB.api('PATCH', '/api/tasks/' + task.id, overwrite ? patch : { ...patch, base });
+        dirty = false; fullHistory = null; await OB.refresh(); render(); if (activeTab === 'history') loadHistory(); OB.success(saved.review ? OB.reviewText(OB.task(task.id) || task) : 'Задача сохранена'); OB.rerender && OB.rerender();
       } catch (e) {
         if (btn) { btn.disabled = false; btn.innerHTML = OB.icon('save', 15) + ' Сохранить'; }
         const conflicts = e.status === 409 && e.details && e.details.conflicts;
@@ -372,6 +377,32 @@
     if (activeTab === 'history') loadHistory();
   }
 
+  const readPicker = (root, name) => OB.readPicker(root, name);
+  OB.reviewText = (t) => `Задача отправлена на проверку. Завершит её: ${OB.controlNames(t)}`;
+
+  function moveTask(task, onMoved) {
+    const projects = OB.editableProjects().filter(p => p.id !== task.project_id);
+    OB.openModal({
+      title: 'Сменить проект задачи', size: 'sm', sub: `${task.key} · ${task.title}`,
+      body: `<div class="field"><label>Новый проект</label><select class="select" data-move-project>${OB.optionsHTML(projects.map(p => ({ value: p.id, label: `${p.key} · ${p.name}` })), projects[0].id)}</select></div>
+        <div class="muted small mt-12" data-move-info style="line-height:1.6;min-height:64px"></div>
+        <div class="modal-foot modal-foot-inline"><button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-move-save>Перенести</button></div>`,
+      onMount(el, close) {
+        const select = el.querySelector('[data-move-project]'), info = el.querySelector('[data-move-info]'), save = el.querySelector('[data-move-save]');
+        const send = (extra) => OB.api('POST', `/api/tasks/${task.id}/move`, { project_id: Number(select.value), ...extra });
+        const preview = async () => {
+          save.disabled = true; const wanted = select.value;
+          try {
+            const p = await send({ preview: true }); if (wanted !== select.value) return;
+            info.innerHTML = `Задача получит новый код. Статус: <b>${esc(p.status)}</b>. Комментарии, файлы, связи и история сохранятся. Исполнители и контролирующие получат доступ к новому проекту.${p.lost.length ? `<br>В новом проекте нет подходящих полей: <b>${esc(p.lost.join(', '))}</b>. Их значения останутся только в истории.` : ''}`; save.disabled = false;
+          } catch (e) { info.textContent = e.message; }
+        };
+        select.onchange = preview; preview();
+        save.onclick = async () => { save.disabled = true; try { const r = await send({ updated_at: task.updated_at }); await OB.refresh(); close(); onMoved(); OB.success(`Задача перенесена, новый код: ${r.key}`); OB.rerender && OB.rerender(); } catch (e) { save.disabled = false; OB.error(e); } };
+      },
+    });
+  }
+
   function openCreateTask(opts = {}) {
     const projects = OB.editableProjects();
     if (!projects.length) { OB.toast(OB.state.projects.length ? 'В доступных проектах у вас только просмотр' : 'Сначала создайте проект', 'error'); return; }
@@ -385,12 +416,14 @@
           <div class="field span-3"><label>Описание</label><textarea class="textarea" name="description" rows="3" placeholder="Детали, контекст, критерии готовности…"></textarea></div>
           <div class="field"><label>Статус</label><select class="select" name="status_id" data-role="status-select"></select></div>
           <div class="field"><label>Исполнители</label><div data-role="new-assignees"></div></div>
+          <div class="field"><label>Контроль</label><div data-role="new-control"></div></div>
           <div class="field"><label>Приоритет</label><select class="select" name="priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), 'normal')}</select></div>
           <div class="field"><label>Срок выполнения</label><input type="date" class="input" name="due_date" value="${esc(opts.dueDate || '')}"></div>
           <div class="field"><label>Планируемое начало</label><input type="date" class="input" name="start_date" value="${esc(opts.startDate || '')}"></div>
           <div class="field"><label>Оценка, ч</label><input type="number" min="0" step="0.25" class="input" name="estimate_hours" placeholder="0"></div>
           <div class="field span-3"><label>Теги</label><input class="input" name="tags" placeholder="через запятую: срочно, клиент"></div>
           ${OB.mode === 'offline' ? '' : `<div class="field span-3"><label class="checkbox"><input type="checkbox" data-role="new-restricted"><span>Ограничить видимость: показывать только выбранным</span></label><div class="hidden mt-8" data-role="new-viewers"></div></div>`}
+          <div class="span-3 muted small">После создания поля задачи, кроме статуса, сможет менять только пользователь из поля «Контроль».</div>
           <div class="span-3" data-role="required-custom"></div>
         </div>
         <div class="auth-error mt-16 hidden" data-role="create-error"></div>
@@ -408,6 +441,7 @@
           projectId = Number(projectSelect.value);
           statusSelect.innerHTML = OB.statusOptions(projectId, opts.statusId || null);
           form.querySelector('[data-role="new-assignees"]').innerHTML = OB.pickerHTML('assignee', OB.assigneeItems(projectId), [], { empty: 'Не назначен' });
+          form.querySelector('[data-role="new-control"]').innerHTML = OB.pickerHTML('control', OB.assigneeItems(projectId, OB.defaultControl(projectId)), OB.defaultControl(projectId), { empty: 'Руководитель проекта' });
           const viewers = form.querySelector('[data-role="new-viewers"]'); if (viewers) viewers.innerHTML = OB.viewersHTML({}, { users: OB.projectMembers(projectId).map(m => m.user), groups: OB.projectGroups(projectId).map(g => g.group) });
           const reqFields = OB.projectFields(projectId).filter(f => !f.builtin && f.is_required);
           const fake = { project_id: projectId, custom: {} };
@@ -425,7 +459,7 @@
           if (!title) { errBox.textContent = 'Укажите название задачи'; errBox.classList.remove('hidden'); return; }
           const body = {
             project_id: Number(fd.get('project_id')), title, description: String(fd.get('description') || ''),
-            status_id: Number(fd.get('status_id')), assignee_ids: OB.readPicker(form, 'assignee'),
+            status_id: Number(fd.get('status_id')), assignee_ids: OB.readPicker(form, 'assignee'), control_ids: OB.readPicker(form, 'control'),
             priority: String(fd.get('priority') || 'normal'), due_date: fd.get('due_date') || null, start_date: fd.get('start_date') || null,
             estimate_minutes: OB.hoursToMins(fd.get('estimate_hours') || 0), tags: String(fd.get('tags') || '').split(',').map(x => x.trim()).filter(Boolean),
           };

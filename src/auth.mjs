@@ -35,13 +35,14 @@ export function publicUser(u) {
   };
 }
 
-export function createSession(db, userId, device = '', impersonatedBy = null) {
+/** desk — отпечаток сеанса Windows, из которого вошёл администратор (см. desktop.mjs). */
+export function createSession(db, userId, device = '', impersonatedBy = null, desk = null) {
   const token = crypto.randomBytes(32).toString('base64url');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   const now = new Date();
   const expires = new Date(now.getTime() + 30 * 24 * 3600 * 1000);
-  db.run(`INSERT INTO sessions (user_id,token_hash,device,impersonated_by,created_at,expires_at,last_seen_at)
-          VALUES (?,?,?,?,?,?,?)`, userId, tokenHash, cleanString(device, 200), impersonatedBy, now.toISOString(), expires.toISOString(), now.toISOString());
+  db.run(`INSERT INTO sessions (user_id,token_hash,device,impersonated_by,desk,created_at,expires_at,last_seen_at)
+          VALUES (?,?,?,?,?,?,?,?)`, userId, tokenHash, cleanString(device, 200), impersonatedBy, desk, now.toISOString(), expires.toISOString(), now.toISOString());
   return { token, expires_at: expires.toISOString() };
 }
 
@@ -49,6 +50,13 @@ export function revokeSession(db, token) {
   if (!token) return;
   const h = crypto.createHash('sha256').update(token).digest('hex');
   db.run('DELETE FROM sessions WHERE token_hash=?', h);
+}
+
+/** Завершает входы администраторов (и открытые ими входы «от имени»), сеанс Windows которых сменился. */
+export function revokeStaleDesks(db, same) {
+  const rows = db.all(`SELECT s.id,s.desk,s.user_id,s.impersonated_by FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.desk IS NOT NULL AND (u.role='admin' OR s.impersonated_by IS NOT NULL)`).filter(s => !same(s.desk));
+  for (const s of rows) db.run('DELETE FROM sessions WHERE id=?', s.id);
+  return rows;
 }
 
 /** Завершает сеансы пользователя и сеансы, которые он открыл от имени других. */
@@ -59,7 +67,7 @@ export function revokeUserSessions(db, userId) {
 export function authenticate(db, token) {
   if (!token) return null;
   const h = crypto.createHash('sha256').update(token).digest('hex');
-  const row = db.get(`SELECT s.id AS session_id, s.expires_at, s.impersonated_by, s.last_seen_at, u.*
+  const row = db.get(`SELECT s.id AS session_id, s.expires_at, s.impersonated_by, s.last_seen_at, s.desk, u.*
                       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash=?`, h);
   if (!row) return null;
   if (new Date(row.expires_at).getTime() < Date.now() || !row.active) return null;
@@ -116,12 +124,12 @@ const VIEWER_OF = {
   note: 'SELECT 1 AS x FROM note_viewers v WHERE v.note_id=? AND (v.user_id=? OR v.group_id IN (SELECT group_id FROM group_members WHERE user_id=?))',
 };
 
-/** Задачу с ограниченной видимостью видят руководители проекта, автор, исполнители и те, кто указан в списке. */
+/** Задачу с ограниченной видимостью видят руководители проекта, автор, исполнители, контролирующие и те, кто указан в списке. */
 export function canAccessTask(db, user, task) {
   const role = task ? projectRole(db, user, task.project_id) : null;
   if (!role) return false;
   if (task.visibility !== 'restricted' || role === 'manager' || task.reporter_id === user.id) return true;
-  return !!db.get('SELECT 1 AS x FROM task_assignees WHERE task_id=? AND user_id=?', task.id, user.id) || !!db.get(VIEWER_OF.task, task.id, user.id, user.id);
+  return !!db.get('SELECT 1 AS x FROM task_assignees WHERE task_id=? AND user_id=? UNION SELECT 1 FROM task_controllers WHERE task_id=? AND user_id=?', task.id, user.id, task.id, user.id) || !!db.get(VIEWER_OF.task, task.id, user.id, user.id);
 }
 
 function requireWriteRole(role) {

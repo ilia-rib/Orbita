@@ -11,7 +11,7 @@
   const ROUTES = {
     dashboard: { title: 'Обзор', label: 'Дашборд' }, tasks: { title: 'Задачи', label: 'Задачи' }, projects: { title: 'Проекты и отделы', label: 'Проекты' },
     boards: { title: 'Agile-доски', label: 'Доски' }, gantt: { title: 'Диаграмма Ганта', label: 'Гант' }, calendar: { title: 'Календарь', label: 'Календарь' },
-    reports: { title: 'Отчёты', label: 'Отчёты' }, notes: { title: 'Заметки', label: 'Заметки' }, feedback: { title: 'Обратная связь', label: 'Обратная связь' }, admin: { title: 'Администрирование', label: 'Админ' }, sync: { title: 'USB-синхронизация', label: 'USB-синхронизация' },
+    reports: { title: 'Отчёты', label: 'Отчёты' }, notes: { title: 'Заметки', label: 'Заметки' }, feedback: { title: 'Обратная связь', label: 'Обратная связь' }, people: { title: 'Сотрудники', label: 'Сотрудники' }, admin: { title: 'Администрирование', label: 'Админ' }, sync: { title: 'USB-синхронизация', label: 'USB-синхронизация' },
   };
   const NAV_ICONS = { dashboard: 'dashboard', tasks: 'tasks', projects: 'folder', boards: 'board', gantt: 'gantt', calendar: 'calendar', reports: 'reports', notes: 'notes', feedback: 'message', admin: 'shield', sync: 'usb' };
 
@@ -19,11 +19,13 @@
     if (event === 'unauthorized' && OB.screen === 'app' && !unauthorizedLock) {
       unauthorizedLock = true;
       OB.state = null; OB.setToken(null); OB.screen = 'auth';
-      OB.closeAllModals(); OB.toast('Сессия истекла. Войдите снова.', 'error', 4500);
-      renderAuth('login');
+      OB.closeAllModals(); forgetAdmin(); OB.toast('Сеанс завершён. Войдите снова.', 'error', 4500);
+      OB.renderAuth('login');
       setTimeout(() => { unauthorizedLock = false; }, 500);
     }
   };
+
+  const forgetAdmin = () => { try { sessionStorage.removeItem('orbita_admin_token'); sessionStorage.removeItem('orbita_admin_name'); } catch { /* ignore */ } };
 
   function parseHash() {
     let raw = location.hash || '';
@@ -80,7 +82,7 @@
         let res;
         if (setup) res = await OB.api('POST', '/api/setup', { username, first_name: String(fd.get('first_name') || '').trim(), last_name: String(fd.get('last_name') || '').trim(), password, device: 'desktop' });
         else res = await OB.api('POST', '/api/auth/login', { username, password, device: 'desktop' });
-        OB.token = res.token; OB.setToken(res.token); OB.state = res.state; unauthorizedLock = false;
+        OB.touchActivity(); OB.token = res.token; OB.setToken(res.token); OB.state = res.state; unauthorizedLock = false;
         if (OB.publicInfo) OB.publicInfo.setupRequired = false;
         OB.screen = 'app';
         if (!location.hash || location.hash === '#' || location.hash === '#/') location.hash = '#/dashboard';
@@ -133,7 +135,7 @@
       <aside class="sidebar" id="sidebar" aria-label="Основная навигация">
         <div class="sidebar-brand" data-brand><span class="logo-mark"></span><div><div class="name">Орбита</div><div class="sub">офлайн · рабочее пространство</div></div></div>
         <div class="side-label">Работа</div>
-        <nav class="side-nav">${navItem('dashboard', 'Обзор', NAV_ICONS.dashboard)}${navItem('tasks', 'Задачи', NAV_ICONS.tasks, myActive)}${navItem('projects', 'Проекты и отделы', NAV_ICONS.projects)}${navItem('boards', 'Agile-доски', NAV_ICONS.boards)}${navItem('gantt', 'Диаграмма Ганта', NAV_ICONS.gantt)}${navItem('calendar', 'Календарь', NAV_ICONS.calendar)}${navItem('reports', 'Отчёты', NAV_ICONS.reports)}${navItem('notes', 'Заметки', NAV_ICONS.notes)}</nav>
+        <nav class="side-nav">${navItem('dashboard', 'Обзор', NAV_ICONS.dashboard)}${navItem('tasks', 'Задачи', NAV_ICONS.tasks, myActive)}${navItem('projects', 'Проекты и отделы', NAV_ICONS.projects)}${navItem('boards', 'Agile-доски', NAV_ICONS.boards)}${navItem('gantt', 'Диаграмма Ганта', NAV_ICONS.gantt)}${navItem('calendar', 'Календарь', NAV_ICONS.calendar)}${navItem('reports', 'Отчёты', NAV_ICONS.reports)}${navItem('notes', 'Заметки', NAV_ICONS.notes)}${!offline && me.is_leader ? navItem('people', 'Сотрудники', 'users') : ''}</nav>
         ${projects.length ? `<div class="side-label">Проекты</div><div class="side-projects">${projects.map(p => `<button class="side-project" data-side-project="${p.id}" title="${OB.esc(p.name)}"><span class="dot" style="background:${OB.esc(p.color || '#6366f1')}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${OB.esc(p.name)}</span><span class="key">${OB.esc(p.key)}</span></button>`).join('')}</div>` : ''}
         <div class="side-label">Система</div><nav class="side-nav">${navItem('feedback', 'Обратная связь', NAV_ICONS.feedback)}${navItem('sync', 'USB-синхронизация', NAV_ICONS.sync)}${admin ? navItem('admin', 'Администрирование', NAV_ICONS.admin) : ''}</nav>
         <div class="sidebar-bottom"><div class="net-badge ${offline ? 'offline' : ''}"><span class="pulse"></span>${offline ? 'Автономно · USB-режим' : 'Только локальная сеть · без интернета'}</div><button class="side-user" data-open-profile><span>${OB.avatar(me)}</span><div class="grow"><div class="name">${OB.esc(me.display_name)}</div><div class="role">${OB.roleLabel(me.role)}${me.impersonated_by ? ' · режим бога' : ''}</div></div>${icon('more', 16)}</button></div>
@@ -144,6 +146,7 @@
           <div class="topbar-title" id="topbar-title">Обзор</div>
           <div class="topbar-search" id="global-search-wrap">${icon('search', 16)}<input id="global-search" placeholder="Поиск задач и проектов…" autocomplete="off" aria-label="Глобальный поиск"><span class="kbd">Ctrl K</span><div class="search-panel hidden" id="search-panel"></div></div>
           <div class="topbar-actions">
+            <button class="icon-btn bell-btn" id="bell-btn" title="Уведомления">${icon('bell', 20)}<span class="bell-count hidden"></span></button>
             <a class="btn btn-sm" href="#/sync" title="USB-синхронизация">${icon('usb', 15)}<span class="sync-label">USB-обмен</span></a>
             <button class="btn btn-primary btn-sm" id="top-new-task">${icon('plus', 15)}<span class="new-task-label">Новая задача</span></button>
           </div>
@@ -160,6 +163,7 @@
     root.querySelector('#menu-btn').onclick = toggleMenu;
     root.querySelector('#mobile-overlay').onclick = closeMobile;
     root.querySelector('[data-open-profile]').onclick = openProfile;
+    root.querySelector('#bell-btn').onclick = OB.openNotifications;
     root.querySelector('#top-new-task').onclick = () => OB.openTask(null);
     root.querySelector('[data-action="go-sync"]')?.addEventListener('click', () => { location.hash = '#/sync'; });
     root.querySelector('[data-action="exit-impersonation"]')?.addEventListener('click', exitImpersonation);
@@ -245,10 +249,12 @@
 
   async function doLogout() {
     try { if (OB.mode !== 'offline' && OB.token) await OB.api('POST', '/api/auth/logout', {}); } catch { /* ignore */ }
+    // Выход из режима бога завершает и вход самого администратора.
+    try { const t = sessionStorage.getItem('orbita_admin_token'); if (t) await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: '{}' }); } catch { /* сеанс истечёт сам */ }
     OB.closeAllModals(); OB.state = null; OB.screen = 'auth';
     try { sessionStorage.removeItem('orbita_admin_token'); sessionStorage.removeItem('orbita_admin_name'); } catch { /* ignore */ }
     if (OB.mode === 'offline') { OB.showOfflineImport(); return; }
-    OB.setToken(null); location.hash = ''; history.replaceState(null, '', location.pathname + location.search); renderAuth('login');
+    OB.setToken(null); location.hash = ''; history.replaceState(null, '', location.pathname + location.search); OB.renderAuth('login');
   }
   OB.logout = doLogout;
 
@@ -263,7 +269,7 @@
     document.getElementById('top-new-task').classList.toggle('hidden', !OB.editableProjects().length);
     const prevY = window.scrollY;
     try { view.render(content, lastCtx); } catch (e) { console.error(e); if (OB.log) OB.log.error(e); content.innerHTML = `<div class="alert alert-danger">${icon('alert', 17)}<div><b>Не удалось открыть раздел.</b><br>${OB.esc(e.message || String(e))}</div></div>`; }
-    updateOfflineBanner();
+    updateOfflineBanner(); OB.updateBell();
     if (scroll) window.scrollTo(0, 0); else window.scrollTo(0, prevY);
   }
   OB.rerender = function () { renderRoute({ scroll: false }); };
@@ -281,24 +287,28 @@
   });
 
   // Чужие изменения подтягиваются сами: сервер отвечает «без изменений», пока версия данных прежняя.
-  const POLL_MS = 15000;
+  // Вход администратора проверяется чаще: после отключения RDP экран должен закрыться быстро.
+  const TICK_MS = 5000;
+  let lastPoll = 0;
+  const pollEvery = () => (OB.guard() ? (document.hidden ? 15000 : 5000) : document.hidden ? 60000 : 15000);
   let renderedVersion = null, polling = false;
   function canRerender() {
     const a = document.activeElement;
     return !OB.modalStack.length && !document.querySelector('#content .dragging') && !(a && a.closest('#content') && a.matches('input, textarea, select'));
   }
   async function poll() {
-    if (polling || OB.mode === 'offline' || OB.screen !== 'app' || !OB.state || document.hidden) return;
-    polling = true;
+    if (polling || OB.mode === 'offline' || OB.screen !== 'app' || !OB.state) return;
+    if (OB.idleExpired()) { await doLogout(); OB.toast('Вы долго не работали, поэтому вход администратора завершён', 'info', 8000); return; }
+    polling = true; lastPoll = Date.now();
     try {
       if (renderedVersion === null) renderedVersion = OB.state.version;
-      await OB.refresh();
+      await OB.refresh(); if (OB.screen === 'app' && OB.state) OB.updateBell();
       // Не перерисовываем экран под руками: дождёмся, пока закроют окно или закончат ввод.
       if (OB.screen === 'app' && OB.state && OB.state.version !== renderedVersion && canRerender()) { renderedVersion = OB.state.version; OB.rerender(); }
     } catch { /* сервер временно недоступен — повторим позже */ }
     finally { polling = false; }
   }
-  setInterval(poll, POLL_MS);
+  setInterval(() => { if (OB.idleExpired() || Date.now() - lastPoll >= pollEvery() - 500) poll(); }, TICK_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
   async function boot() {
@@ -316,7 +326,7 @@
       OB.publicInfo = await OB.api('GET', '/api/public');
       if (OB.publicInfo.setupRequired) { setAuthMode('setup'); return; }
       const token = OB.loadToken(); OB.token = token;
-      if (token) { try { OB.state = await OB.api('GET', '/api/state'); OB.screen = 'app'; if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); return; } catch (e) { if (e.status !== 401) console.warn(e); OB.setToken(null); } }
+      if (token) { try { OB.state = await OB.api('GET', '/api/state'); OB.screen = 'app'; if (OB.idleExpired()) { await doLogout(); return; } OB.touchActivity(); if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); return; } catch (e) { if (e.status !== 401) console.warn(e); OB.setToken(null); } }
       setAuthMode('login');
     } catch (e) {
       const root = document.getElementById('app'); root.innerHTML = `<div class="auth-page"><section class="auth-panel" style="grid-column:1/-1"><div class="auth-card"><div class="auth-mobile-brand"><span class="logo-mark"></span> Орбита</div><h2>Сервер недоступен</h2><p>${OB.esc(e.message || 'Не удалось подключиться к локальному серверу.')}</p><button class="btn btn-primary" onclick="location.reload()">Повторить</button></div></section></div>`;

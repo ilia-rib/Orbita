@@ -15,12 +15,11 @@
 
   /** Разделы для показа и для текста: [заголовок, [[подпись, значение], …]]. */
   function sections(user, d) {
-    const passport = [d.passport_series, d.passport_number].filter(Boolean).join(' ');
     const children = (d.children || []).map((c, i) => [`${i + 1}. ${c.name}`, withAge(c.birth_date) || 'дата рождения не указана']);
     return [
-      ['Основное', [...(user.first_name || user.last_name ? [] : [['Отображаемое имя', user.display_name]]), ['Фамилия', user.last_name], ['Имя', user.first_name], ['Отчество', user.middle_name], ['Дата рождения', withAge(d.birth_date)], ['Место рождения', d.birth_place]]],
-      ['Паспорт', [['Серия и номер', passport], ['Дата выдачи', date(d.passport_issued_at)], ['Кем выдан', d.passport_issued_by], ['Адрес регистрации', d.registration_address]]],
-      ['Форма допуска', [['Номер', d.clearance_number], ['Дата', date(d.clearance_date)]]],
+      ['Основное', [...(user.first_name || user.last_name ? [] : [['Отображаемое имя', user.display_name]]), ['Фамилия', user.last_name], ['Имя', user.first_name], ['Отчество', user.middle_name], ['Должность', d.position], ['Дата рождения', withAge(d.birth_date)], ['Место рождения', d.birth_place]]],
+      ['Паспорт', [['Серия и номер паспорта', d.passport], ['Дата выдачи', date(d.passport_issued_at)], ['Кем выдан', d.passport_issued_by], ['Адрес регистрации', d.registration_address]]],
+      ['Допуск', [['Форма допуска', d.clearance]]],
       ['Семья', [['Семейное положение', { married: 'женат (замужем)', single: 'не женат (не замужем)' }[d.marital_status] || ''], ...(children.length ? children : [['Дети', 'нет сведений']])]],
     ];
   }
@@ -38,12 +37,12 @@
       ${res.viewer_ids ? `<div class="divider"></div><div class="field"><label>Кому ещё разрешено видеть эти данные</label>${OB.pickerHTML('personal-viewers', OB.userItems(OB.activeUsers().filter(u => u.id !== ownerId && u.role !== 'admin')), res.viewer_ids, { empty: 'Никому, кроме владельца и администраторов' })}</div><button class="btn btn-sm mt-8" data-pd-access>Сохранить доступ</button>` : ''}
       <div class="modal-foot modal-foot-inline"><button class="btn left" data-pd-copy>${OB.icon('copy', 15)} Скопировать</button><button class="btn" data-pd-file>${OB.icon('download', 15)} Сохранить в файл</button>${res.can_edit ? `<button class="btn btn-primary" data-pd-edit>${OB.icon('edit', 15)} Изменить</button>` : ''}</div>`;
     const editHTML = () => `<div class="form-grid">
-      ${OB.nameFieldsHTML(user, { display: false })}<div class="field"></div>
+      ${OB.nameFieldsHTML(user, { display: false })}${input('position', 'Должность')}
       ${input('birth_date', 'Дата рождения', 'date')}${input('birth_place', 'Место рождения')}
-      ${input('passport_series', 'Серия паспорта')}${input('passport_number', 'Номер паспорта')}
+      ${input('passport', 'Серия и номер паспорта', 'text', 'span-2')}
       ${input('passport_issued_at', 'Когда выдан', 'date')}${input('passport_issued_by', 'Кем выдан')}
       ${input('registration_address', 'Адрес регистрации', 'text', 'span-2')}
-      ${input('clearance_number', 'Форма допуска: номер')}${input('clearance_date', 'Форма допуска: дата', 'date')}
+      ${input('clearance', 'Форма допуска', 'text', 'span-2')}
       <div class="field span-2"><label>Семейное положение</label><select class="select" data-pd="marital_status">${OB.optionsHTML([{ value: 'married', label: 'Женат (замужем)' }, { value: 'single', label: 'Не женат (не замужем)' }], res.data.marital_status, 'Не указано')}</select></div>
       <div class="field span-2"><label>Дети</label><div data-children>${(res.data.children || []).map(childRow).join('')}</div><button type="button" class="btn btn-sm" data-child-add style="align-self:flex-start">${OB.icon('plus', 14)} Добавить ребёнка</button></div></div>
       <div class="modal-foot modal-foot-inline"><button class="btn" data-pd-cancel>Отмена</button><button class="btn btn-primary" data-pd-save>${OB.icon('save', 15)} Сохранить</button></div>`;

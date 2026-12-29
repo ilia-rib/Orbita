@@ -41,6 +41,7 @@ Windows ── snapshot + result ──▶ Android (импорт ответа, �
 - В `data` помещаются только доступные пользователю проекты и задачи (для администратора — все), а также **только его личные** заметки и события. `users` не содержит `password_hash` и `password_salt`.
 - Задачи уже нормализованы: `tags` — массив, `custom` — объект, `auto_elapsed_minutes` рассчитан сервером.
 - С 1.3.0 добавлены `shared_notes` (чужие заметки, открытые пользователю), `attachments` (только описания файлов), `user_groups`, `group_members`, `project_groups`, `feedback`, `feedback_comments`. Номер формата не изменился: прежние версии эти разделы пропускают. Личные данные не передаются.
+- С 1.5.0 добавлены `notifications` (только для чтения), `control_ids` и `can_edit` у задач, `review` у статусов.
 - С 1.4.0 добавлены `task_links` (`kind`, `from_id`, `to_id`; только для чтения) и поля `first_name`, `last_name` в `users`.
 - Поля досок `filters` и `card_fields` — объекты/массивы, а не строки JSON.
 - `serverId` — постоянный идентификатор базы: пакет от другой базы сервер отклоняет (`409`), а телефон не смешивает с ней свои правки.
@@ -105,6 +106,7 @@ Windows ── snapshot + result ──▶ Android (импорт ответа, �
 - `base` — снимок редактируемых полей на момент последнего импорта; `values` — текущие значения. Для существующих записей отправляются оба.
 - Для новой записи `id` отсутствует или не число; обязателен стабильный `client_id` (на телефоне — UUID, поэтому номера разных телефонов не пересекаются). Сервер хранит таблицу `usb_external_ids(user_id, device_id, client_id, entity, server_id)` и не создаёт дубль при повторном импорте.
 - Поддерживаемые поля задач: `title`, `description`, `status_id`, `priority`, `assignee_id`, `start_date`, `due_date`, `planned_date`, `actual_date`, `estimate_minutes`, `spent_minutes`, `tags`, `type`, `custom`, `archived`. Для новых задач дополнительно `project_id`.
+- `control_ids` — поле «Контроль» (с 1.5.0). Если пользователь не контролирует задачу, сервер применяет только `status_id`; завершение превращается в отправку на проверку, а правки других полей возвращаются в `result.conflicts`.
 - `assignee_ids` — полный список исполнителей (с 1.3.0). Вместе с ним передаётся `assignee_id`; если есть оба, сервер читает `assignee_ids`. Пакет только с `assignee_id` меняет первого исполнителя.
 - `changes.projects`: `name`, `description`, `color`, `avatar`, `lead_id`, `start_date`, `end_date`, `archived`; только изменения существующих проектов.
 - `changes.feedback` (`kind`, `priority`, `title`, `body`) и `changes.feedback_comments` (`body`, а также `feedback_id` или `feedback_client_id`) — только новые записи.

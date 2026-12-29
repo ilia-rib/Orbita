@@ -89,8 +89,8 @@
       return `<div class="gantt-row" data-gantt-row="${t.id}">
         <div class="gantt-label" data-gantt-label="${t.id}" ${depth ? `style="padding-left:${12 + Math.min(depth, 5) * 14}px"` : ''}>${depth ? '<span class="muted">↳</span>' : ''}<span class="key">${OB.esc(t.key)}</span><span class="nm" title="${OB.esc(t.title)}">${OB.esc(t.title)}</span><span class="av">${OB.assigneesHTML(t, { max: 2 })}</span></div>
         <div class="gantt-timeline" style="${grid}">
-          <div class="gantt-bar ${barState(t)}" data-bar-id="${t.id}" data-start="${s}" data-end="${e}" style="left:${a * dw + 2}px;width:${Math.max(10, w - 4)}px" title="${OB.esc(t.title)} · ${OB.fmtDate(s, { year: true })} — ${OB.fmtDate(e, { year: true })}">
-            <span class="gantt-progress" style="width:${prog}%"></span><span class="handle left" data-handle="left"></span><span class="bar-label">${OB.esc(t.title)}</span><span class="handle right" data-handle="right"></span>
+          <div class="gantt-bar ${barState(t)} ${OB.canEditTask(t) ? '' : 'locked'}" data-bar-id="${t.id}" data-start="${s}" data-end="${e}" style="left:${a * dw + 2}px;width:${Math.max(10, w - 4)}px" title="${OB.esc(t.title)} · ${OB.fmtDate(s, { year: true })} — ${OB.fmtDate(e, { year: true })}${OB.canEditTask(t) ? '' : ` · сроки меняет: ${OB.esc(OB.controlNames(t))}`}">
+            <span class="gantt-progress" style="width:${prog}%"></span>${OB.canEditTask(t) ? '<span class="handle left" data-handle="left"></span>' : ''}<span class="bar-label">${OB.esc(t.title)}</span>${OB.canEditTask(t) ? '<span class="handle right" data-handle="right"></span>' : ''}
           </div>
         </div>
       </div>`;
@@ -104,7 +104,7 @@
       <div class="gantt-legend"><span><i style="background:#6565e0"></i> В работе</span><span><i style="background:#16a399"></i> Выполнено</span><span><i style="background:#e25c5c"></i> Просрочено</span><span><i style="background:#ef4444;width:2px;height:12px;border-radius:0"></i> Сегодня</span>${m.deps.length ? '<span><i style="background:#64748b;height:2px;border-radius:0"></i> Зависимость</span><span><i style="background:#dc2626;height:2px;border-radius:0"></i> Начинается раньше, чем завершится нужная задача</span>' : '<span>Стрелки зависимостей появятся, если связать задачи на вкладке «Связи» в карточке.</span>'}</div>`
       : !state.ids.length ? OB.emptyState('gantt', 'Проекты не выбраны', 'Отметьте один или несколько проектов в списке над диаграммой.')
       : OB.emptyState('gantt', m.total ? 'Нет задач с датами' : 'Пока нечего планировать', 'Чтобы задача появилась на диаграмме Ганта, укажите «Планируемое начало» и/или «Срок выполнения». Без дат задачи собраны в списке ниже.', editable ? `<button class="btn btn-primary mt-8" data-action="new-task">${OB.icon('plus', 15)} Создать задачу</button>` : '')}
-      ${unscheduled.length ? `<div class="gantt-unscheduled"><div class="section-title mb-8">Задачи без дат <span class="pill-count">${unscheduled.length}</span></div><div class="card card-pad" style="padding:8px 16px">${unscheduled.map(t => `<div class="compact-task" data-task-id="${t.id}"><div class="info"><div class="name">${OB.esc(t.key)} · ${OB.esc(t.title)}</div><div class="meta">${OB.statusChip(OB.status(t.status_id))}${OB.assigneeNames(t) ? `<span>${OB.esc(OB.assigneeNames(t))}</span>` : ''}</div></div>${OB.canEdit(t.project_id) ? `<button class="btn btn-sm" data-plan-task="${t.id}">${OB.icon('calendar', 13)} Назначить даты</button>` : ''}</div>`).join('')}</div></div>` : ''}`;
+      ${unscheduled.length ? `<div class="gantt-unscheduled"><div class="section-title mb-8">Задачи без дат <span class="pill-count">${unscheduled.length}</span></div><div class="card card-pad" style="padding:8px 16px">${unscheduled.map(t => `<div class="compact-task" data-task-id="${t.id}"><div class="info"><div class="name">${OB.esc(t.key)} · ${OB.esc(t.title)}</div><div class="meta">${OB.statusChip(OB.status(t.status_id))}${OB.assigneeNames(t) ? `<span>${OB.esc(OB.assigneeNames(t))}</span>` : ''}</div></div>${OB.canEditTask(t) ? `<button class="btn btn-sm" data-plan-task="${t.id}">${OB.icon('calendar', 13)} Назначить даты</button>` : ''}</div>`).join('')}</div></div>` : ''}`;
     drawArrows(box, m, dw, width);
 
     const open = (id) => OB.openTask(Number(id), { onChanged: () => OB.rerender() });
@@ -170,7 +170,7 @@
   function attachBarDrag(bar, root) {
     let drag = null;
     bar.addEventListener('pointerdown', (e) => {
-      if ((e.button !== undefined && e.button !== 0) || !OB.canEdit(OB.task(bar.dataset.barId)?.project_id)) return;
+      if ((e.button !== undefined && e.button !== 0) || !OB.canEditTask(OB.task(bar.dataset.barId))) return;
       e.preventDefault(); e.stopPropagation();
       const handle = e.target.closest('[data-handle]');
       drag = { mode: handle ? handle.dataset.handle : 'move', startX: e.clientX, origStart: bar.dataset.start, origEnd: bar.dataset.end, dw: state.zoom, pointerId: e.pointerId, previewStart: bar.dataset.start, previewEnd: bar.dataset.end, moved: false, bar };

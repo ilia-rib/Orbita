@@ -73,7 +73,7 @@ test('«Войти как»: администратор виден в журна
   await ok('POST', `/api/projects/${project.id}/members`, { user_id: ivan.id, role: 'member' });
   const asBoss = (await ok('POST', '/api/admin/impersonate', { user_id: boss.id })).token;
   const asIvan = (await ok('POST', '/api/admin/impersonate', { user_id: ivan.id }, asBoss)).token;
-  const { id } = await ok('POST', '/api/tasks', { project_id: project.id, title: 'A' }, asIvan);
+  const { id } = await ok('POST', '/api/tasks', { project_id: project.id, title: 'A', control_ids: [ivan.id] }, asIvan);
   await ok('POST', '/api/tasks', { project_id: project.id, title: 'Своя' }, await login('ivan', 'ivan12345'));
   const snap = await ok('GET', '/api/usb/export?device=x', undefined, asIvan);
   const phone = makePhone(); phone.load(snap); await phone.req('PATCH', `/api/tasks/${id}`, { title: 'B' });

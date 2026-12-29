@@ -1,12 +1,13 @@
 import { nowISO, cleanString, parseJson, HttpError } from './util.mjs';
 import { buildState, loadTask, MAX_SYNC_BODY } from './api.mjs';
-import { canAccessTask, canManageProject } from './auth.mjs';
+import { canAccessTask, canManageProject, projectRole } from './auth.mjs';
+import { canControl } from './workflow.mjs';
 import { audit, getMeta } from './db.mjs';
 
 export const SYNC_FORMAT = 'orbita-usb-sync';
 export const SYNC_VERSION = 1;
 
-const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'assignee_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
+const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'assignee_ids', 'control_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
 const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
 const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
 const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
@@ -60,6 +61,8 @@ export function serverPackage(db, user, deviceId = 'android') {
       feedback_comments: state.feedback_comments,
       // Появилось в 1.4.0.
       task_links: state.task_links,
+      // Появилось в 1.5.0.
+      notifications: state.notifications,
     },
   };
   // Какие записи этого устройства уже есть на сервере: телефон узнаёт их даже по обычному снимку.
@@ -193,6 +196,15 @@ export function registerSync(api, { db }) {
           if (same(base[key], values[key])) continue;
           if (same(current[key], base[key]) || same(current[key], values[key])) patch[key] = values[key];
           else result.conflicts.push({ entity: 'task', id, key: task.key, field: key, base: base[key] ?? null, server: current[key] ?? null, client: values[key] ?? null, message: 'Поле изменено и на сервере, и на Android — сохранена версия сервера' });
+        }
+        // Прежние телефоны не знают о поле «Контроль»: принимаем смену статуса, остальное возвращаем к версии сервера.
+        if (projectRole(db, ctx.user, task.project_id) !== 'reader' && !canControl(db, ctx.user, task)) {
+          for (const key of Object.keys(patch)) {
+            if (key === 'status_id') continue;
+            // Фактическую дату телефон ставит сам при завершении — это не ручная правка.
+            if (!(key === 'actual_date' && 'status_id' in patch)) result.conflicts.push({ entity: 'task', id, key: task.key, field: key, base: base[key] ?? null, server: current[key] ?? null, client: values[key] ?? null, message: 'Поле может изменить только пользователь из поля «Контроль» — сохранена версия сервера' });
+            delete patch[key];
+          }
         }
         if (Object.keys(patch).length) {
           invoke('PATCH', '/api/tasks/:id', patch, { id: String(id) }, ctx.user, deviceId);

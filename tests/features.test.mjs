@@ -71,7 +71,7 @@ test('Задача с ограниченной видимостью скрыта
   const { srv, ok, raw, u, state, status, member, task } = await team(t, 'author', 'doer', 'listed', 'grouped', 'other');
   for (const n of ['author', 'doer', 'listed', 'grouped', 'other']) await member(n);
   const g = await ok('POST', '/api/groups', { name: 'Г', member_ids: [u.grouped.id] });
-  const { id } = await task({ title: 'Секрет', assignee_ids: [u.doer.id], visibility: 'restricted', viewer_user_ids: [u.listed.id], viewer_group_ids: [g.id] }, 'author');
+  const { id } = await task({ title: 'Секрет', assignee_ids: [u.doer.id], visibility: 'restricted', viewer_user_ids: [u.listed.id], viewer_group_ids: [g.id], control_ids: [u.author.id] }, 'author');
   const c = await ok('POST', `/api/tasks/${id}/comments`, { body: 'тайна' });
   const up = await fetch(`${srv.localUrl}/api/attachments?task_id=${id}&name=${encodeURIComponent('План.txt')}`, { method: 'POST', headers: { Authorization: `Bearer ${u.author.token}` }, body: 'данные' }); assert.equal(up.status, 200);
   const file = (await up.json()).id;
@@ -81,7 +81,7 @@ test('Задача с ограниченной видимостью скрыта
   assert.ok(!JSON.stringify(await ok('GET', '/api/usb/export?device=o', undefined, u.other.token)).includes('Секрет'));
   for (const [m, p, b] of [['PATCH', `/api/tasks/${id}`, { title: 'x' }], ['DELETE', `/api/tasks/${id}`], ['GET', `/api/tasks/${id}/history`], ['POST', `/api/tasks/${id}/comments`, { body: 'x' }],
     ['DELETE', `/api/comments/${c.id}`], ['GET', `/api/attachments/${file}`], ['DELETE', `/api/attachments/${file}`], ['POST', '/api/notes', { title: 'x', task_id: id }]]) assert.equal(await status('other', m, p, b), 403, `${m} ${p}`);
-  assert.equal(await status('listed', 'PATCH', `/api/tasks/${id}`, { visibility: 'project' }), 403, 'видимость меняет автор или руководитель');
+  assert.equal(await status('listed', 'PATCH', `/api/tasks/${id}`, { visibility: 'project' }), 403, 'видимость меняет контролирующий');
   await ok('PATCH', `/api/tasks/${id}`, { viewer_group_ids: [] }, u.author.token); assert.equal((await state('grouped')).tasks.length, 0); assert.equal((await state('listed')).tasks.length, 1);
   await ok('PATCH', `/api/tasks/${id}`, { visibility: 'project' }, u.author.token); assert.equal((await state('other')).tasks.length, 1);
   void raw;
@@ -105,7 +105,7 @@ test('Несколько исполнителей: порядок, прежни�
 test('Личные данные: видны владельцу, администратору и по разрешению; не попадают в журнал и на телефон', async (t) => {
   const { ok, u, state, status } = await team(t, 'owner', 'hr', 'one', 'other');
   const url = `/api/users/${u.owner.id}/personal`;
-  const data = { birth_date: '1990-02-28', birth_place: 'Тверь', passport_series: '4510', passport_number: '987654', passport_issued_at: '2010-03-01', passport_issued_by: 'ОВД', registration_address: 'ул. Мира', clearance_number: '7/77', clearance_date: '2020-01-01', marital_status: 'married', children: [{ name: 'Маша', birth_date: '2015-05-05' }, {}] };
+  const data = { birth_date: '1990-02-28', birth_place: 'Тверь', passport: '4510 987654', position: 'Инженер', passport_issued_at: '2010-03-01', passport_issued_by: 'ОВД', registration_address: 'ул. Мира', clearance: '7/77 от 01.01.2020', marital_status: 'married', children: [{ name: 'Маша', birth_date: '2015-05-05' }, {}] };
   await ok('PUT', url, data, u.owner.token);
   assert.deepEqual((await ok('GET', url, undefined, u.owner.token)).data, { ...data, children: [data.children[0]] });
   for (const who of ['hr', 'one', 'other']) assert.equal(await status(who, 'GET', url), 403);
@@ -184,7 +184,7 @@ test('Обратная связь: модерация, архив с датам�
 
 test('Телефон: правка проекта и нескольких исполнителей; прежние данные и пакеты понятны', async (t) => {
   const { ok, u, state, member, task, project } = await team(t, 'a', 'b', 'boss'); await member('boss', 'manager'); await member('a');
-  const { id } = await task({ assignee_ids: [u.a.id, u.b.id] }); const pull = () => ok('GET', '/api/usb/export?device=p', undefined, u.boss.token);
+  const { id } = await task({ assignee_ids: [u.a.id, u.b.id], control_ids: [u.boss.id] }); const pull = () => ok('GET', '/api/usb/export?device=p', undefined, u.boss.token);
   const phone = makePhone(); phone.load(await pull());
   await phone.req('PATCH', `/api/projects/${project.id}`, { name: 'Имя с телефона', color: '#0d9488' }); await phone.req('PATCH', `/api/tasks/${id}`, { assignee_ids: [u.b.id, u.boss.id] });
   await ok('PATCH', `/api/projects/${project.id}`, { description: 'с компьютера' });

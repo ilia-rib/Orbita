@@ -5,12 +5,15 @@ import { canViewPersonal, isAdmin, requireAdmin } from './auth.mjs';
 import { audit } from './db.mjs';
 
 const TEXT_FIELDS = {
-  birth_place: ['Место рождения', 300], passport_series: ['Серия паспорта', 20], passport_number: ['Номер паспорта', 40],
-  passport_issued_by: ['Кем выдан паспорт', 400], registration_address: ['Адрес регистрации', 400], clearance_number: ['Номер допуска', 80],
+  birth_place: ['Место рождения', 300], passport: ['Серия и номер паспорта', 80], position: ['Должность', 200],
+  passport_issued_by: ['Кем выдан паспорт', 400], registration_address: ['Адрес регистрации', 400], clearance: ['Форма допуска', 200],
 };
-const DATE_FIELDS = { birth_date: 'Дата рождения', passport_issued_at: 'Дата выдачи паспорта', clearance_date: 'Дата допуска' };
+const DATE_FIELDS = { birth_date: 'Дата рождения', passport_issued_at: 'Дата выдачи паспорта' };
 
 function sanitizePersonal(b) {
+  // Страница прежней версии, оставшаяся открытой при обновлении, присылает поля по отдельности.
+  if (b.passport === undefined && b.passport_number !== undefined) b = { ...b, passport: [b.passport_series, b.passport_number].filter(Boolean).join(' ') };
+  if (b.clearance === undefined && b.clearance_number !== undefined) b = { ...b, clearance: [b.clearance_number, b.clearance_date && `от ${String(b.clearance_date).split('-').reverse().join('.')}`].filter(Boolean).join(' ') };
   const out = {};
   for (const [key, [label, max]] of Object.entries(TEXT_FIELDS)) out[key] = requireString(b[key], label, { min: 0, max });
   for (const [key, label] of Object.entries(DATE_FIELDS)) out[key] = optionalDate(b[key], label);

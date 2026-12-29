@@ -107,6 +107,8 @@
       body: `<form data-form="project-create"><div class="form-grid">
         <div class="field"><label>Отдел <span class="req">*</span></label><select class="select" name="department_id">${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), depts[0].id)}</select></div>
         <div class="field"><label>Код проекта <span class="req">*</span></label><input class="input" name="key" placeholder="Например, ОТДЕЛ-1" maxlength="12" required style="text-transform:uppercase"><span class="hint">До 12 любых символов. Используется в ключах задач: ОТДЕЛ-1-15.</span></div>
+        <div class="field span-2"><label>Взять настройки из проекта</label><select class="select" name="template_id">${OB.optionsHTML(OB.state.projects.map(p => ({ value: p.id, label: `${p.key} · ${p.name}${p.archived ? ' (в архиве)' : ''}` })), '', 'Стандартные настройки')}</select><span class="hint">Копируются статусы, поля задач и доски. Задачи не копируются.</span>
+          <label class="checkbox mt-8 hidden" data-copy-members><input type="checkbox" name="copy_members"><span>Добавить тех же участников и группы</span></label></div>
         <div class="field span-2"><label>Название <span class="req">*</span></label><input class="input" name="name" placeholder="Название проекта" maxlength="160" required></div>
         <div class="field span-2"><label>Описание</label><textarea class="textarea" name="description" rows="2" placeholder="Цели, границы, основные результаты…"></textarea></div>
         <div class="field"><label>Руководитель</label><select class="select" name="lead_id">${leadOptions(me.id)}</select></div>
@@ -117,9 +119,10 @@
       onMount(el, close) {
         const form = el.querySelector('form');
         OB.bindAvatarField(form);
+        form.elements.template_id.onchange = (e) => form.querySelector('[data-copy-members]').classList.toggle('hidden', !e.target.value);
         form.onsubmit = async (e) => {
           e.preventDefault(); const fd = new FormData(form);
-          const body = { department_id: Number(fd.get('department_id')), key: String(fd.get('key') || '').toUpperCase(), name: String(fd.get('name') || '').trim(), description: String(fd.get('description') || ''), lead_id: Number(fd.get('lead_id')) || null, color: fd.get('color'), avatar: OB.readAvatar(form), start_date: fd.get('start_date') || null, end_date: fd.get('end_date') || null };
+          const body = { department_id: Number(fd.get('department_id')), key: String(fd.get('key') || '').toUpperCase(), name: String(fd.get('name') || '').trim(), description: String(fd.get('description') || ''), lead_id: Number(fd.get('lead_id')) || null, template_id: Number(fd.get('template_id')) || null, copy_members: !!fd.get('copy_members'), color: fd.get('color'), avatar: OB.readAvatar(form), start_date: fd.get('start_date') || null, end_date: fd.get('end_date') || null };
           try { const r = await OB.api('POST', '/api/projects', body); await OB.refresh(); close(); OB.success('Проект создан'); render(root); openProjectSettings(r.id); }
           catch (err) { OB.error(err); }
         };
@@ -230,7 +233,7 @@
       if (tab === 'statuses') {
         const statuses = OB.projectStatuses(p.id);
         return `<div class="row between mb-12"><div><div class="section-title">Рабочий процесс</div><div class="muted small mt-4">Колонки доски — это статусы проекта. Категория определяет, считается ли задача завершённой, и запускает автоматический расчёт времени.</div></div><button class="btn btn-primary btn-sm" data-add-status>${OB.icon('plus', 14)} Статус</button></div>
-          ${statuses.map(s => { const count = OB.state.tasks.filter(t => t.status_id === s.id).length; return `<div class="status-config-row"><input type="color" value="${OB.esc(s.color)}" data-status-color="${s.id}" style="width:30px;height:30px;border:0;background:none;padding:0" title="Цвет статуса"><div class="grow"><div class="strong" style="font-size:12.5px">${OB.esc(s.name)}</div><div class="muted small">${OB.CATEGORIES[s.category]?.label || s.category} · ${count} ${OB.plural(count, 'задача', 'задачи', 'задач')}${s.wip_limit ? ` · WIP ${s.wip_limit}` : ''}</div></div><button class="icon-btn" data-status-up="${s.id}" title="Выше">${OB.icon('chevronUp', 15)}</button><button class="icon-btn" data-status-down="${s.id}" title="Ниже">${OB.icon('chevronDown', 15)}</button><button class="btn btn-sm" data-status-edit="${s.id}">${OB.icon('edit', 14)} Изменить</button><button class="icon-btn" data-status-delete="${s.id}" title="Удалить статус" style="color:var(--danger)">${OB.icon('trash', 15)}</button></div>`; }).join('')}
+          ${statuses.map(s => { const count = OB.state.tasks.filter(t => t.status_id === s.id).length; return `<div class="status-config-row"><input type="color" value="${OB.esc(s.color)}" data-status-color="${s.id}" style="width:30px;height:30px;border:0;background:none;padding:0" title="Цвет статуса"><div class="grow"><div class="strong" style="font-size:12.5px">${OB.esc(s.name)}</div><div class="muted small">${OB.CATEGORIES[s.category]?.label || s.category} · ${count} ${OB.plural(count, 'задача', 'задачи', 'задач')}${s.wip_limit ? ` · WIP ${s.wip_limit}` : ''}${s.review ? ' · сюда уходят задачи на проверку' : ''}</div></div><button class="icon-btn" data-status-up="${s.id}" title="Выше">${OB.icon('chevronUp', 15)}</button><button class="icon-btn" data-status-down="${s.id}" title="Ниже">${OB.icon('chevronDown', 15)}</button><button class="btn btn-sm" data-status-edit="${s.id}">${OB.icon('edit', 14)} Изменить</button><button class="icon-btn" data-status-delete="${s.id}" title="Удалить статус" style="color:var(--danger)">${OB.icon('trash', 15)}</button></div>`; }).join('')}
           <div class="alert alert-warn mt-16">${OB.icon('alert', 17)}<div>Удалить статус можно только без задач. WIP-лимит подсвечивает перегрузку колонки на доске. Статус «Готово» (или любой с категорией «Готово») автоматически заполняет фактическую дату и время завершения.</div></div>`;
       }
       const groups = OB.projectGroups(p.id), otherGroups = OB.state.user_groups.filter(g => !groups.some(x => x.group_id === g.id));
@@ -369,12 +372,15 @@
       body: `<div class="form-grid"><div class="field span-2"><label>Название <span class="req">*</span></label><input class="input" data-s-name value="${OB.esc(s ? s.name : '')}" placeholder="Например, Согласование" maxlength="80"></div>
         <div class="field"><label>Категория</label><select class="select" data-s-category>${OB.optionsHTML([{ value: 'todo', label: 'К выполнению' }, { value: 'in_progress', label: 'В работе' }, { value: 'done', label: 'Готово (завершает задачу)' }], s ? s.category : 'todo')}</select></div>
         <div class="field"><label>WIP-лимит</label><input type="number" min="1" class="input" data-s-wip value="${s && s.wip_limit ? s.wip_limit : ''}" placeholder="Без лимита"></div>
-        <div class="field"><label>Цвет</label><input type="color" class="input" data-s-color value="${OB.esc(s ? s.color : '#64748b')}" style="padding:3px;height:38px"></div></div>
+        <div class="field"><label>Цвет</label><input type="color" class="input" data-s-color value="${OB.esc(s ? s.color : '#64748b')}" style="padding:3px;height:38px"></div>
+        <div class="field span-2"><label class="checkbox"><input type="checkbox" data-s-review ${s && s.review ? 'checked' : ''}><span>Сюда уходят задачи на проверку</span></label></div></div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)"><button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-save-status>Сохранить</button></div>`,
       onMount(el, close) {
+        const category = el.querySelector('[data-s-category]'), review = el.querySelector('[data-s-review]'), sync = () => { review.disabled = category.value === 'done'; if (review.disabled) review.checked = false; };
+        category.onchange = sync; sync();
         el.querySelector('[data-save-status]').onclick = async () => {
           const name = el.querySelector('[data-s-name]').value.trim(); if (!name) { OB.toast('Укажите название статуса', 'error'); return; }
-          const body = { name, category: el.querySelector('[data-s-category]').value, wip_limit: el.querySelector('[data-s-wip]').value ? Number(el.querySelector('[data-s-wip]').value) : null, color: el.querySelector('[data-s-color]').value };
+          const body = { name, category: el.querySelector('[data-s-category]').value, wip_limit: el.querySelector('[data-s-wip]').value ? Number(el.querySelector('[data-s-wip]').value) : null, color: el.querySelector('[data-s-color]').value, review: review.checked };
           try { if (s) await OB.api('PATCH', '/api/statuses/' + s.id, body); else await OB.api('POST', '/api/statuses', { ...body, project_id: projectId }); await OB.refresh(); close(); OB.success(s ? 'Статус обновлён' : 'Статус добавлен'); onSaved && onSaved(); } catch (e) { OB.error(e); }
         };
       },

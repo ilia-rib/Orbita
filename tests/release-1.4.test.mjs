@@ -69,6 +69,7 @@ test('Связи задач: пять видов, обратная сторон�
 
   const m = await user(app, 'member'), r = await user(app, 'reader');
   await ok('POST', `/api/projects/${project.id}/members`, { user_id: m.id }); await ok('POST', `/api/projects/${project.id}/members`, { user_id: r.id, role: 'reader' });
+  await ok('PATCH', `/api/tasks/${b}`, { control_ids: [m.id] });
   s = await stateOf(app, m.token); assert.equal(s.task_links.length, 2, 'связи с недоступными задачами скрыты');
   assert.equal(await link(b, 'relates', far, m.token), 403); assert.equal(await link(b, 'relates', secret, m.token), 403); assert.equal(await link(b, 'relates', a, r.token), 403);
   assert.equal((await raw(m.token, 'PATCH', `/api/tasks/${b}`, { parent_id: secret })).status, 403);

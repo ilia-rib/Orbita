@@ -8,9 +8,9 @@ import { startServer } from '../server.mjs';
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Чистый сервер с администратором admin/admin12345 и первым проектом. */
-export async function makeApp(t) {
+export async function makeApp(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbita-test-'));
-  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir });
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir, ...options });
   t.after(async () => { srv.server.closeAllConnections(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const raw = async (token, method, p, body) => {
     const res = await fetch(srv.localUrl + p, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -45,8 +45,14 @@ export function makePhone() {
   };
 }
 
+/** Возвращает базу к виду 1.4.0. */
+export function dropV6(d) {
+  d.exec('PRAGMA foreign_keys=OFF; DROP TABLE task_controllers; DROP TABLE notifications; ALTER TABLE statuses DROP COLUMN review; ALTER TABLE sessions DROP COLUMN desk;');
+}
+
 /** Возвращает базу к виду 1.3.0. */
 export function dropV5(d) {
+  dropV6(d);
   d.exec('PRAGMA foreign_keys=OFF; DROP TABLE task_links; DROP INDEX idx_tasks_parent; ALTER TABLE users DROP COLUMN first_name; ALTER TABLE users DROP COLUMN last_name;');
 }
 

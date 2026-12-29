@@ -2,6 +2,7 @@
 import { nowISO, HttpError } from './util.mjs';
 import { getTask, parseId } from './api.mjs';
 import { requireTaskAccess } from './auth.mjs';
+import { canControl } from './workflow.mjs';
 import { audit, logChange, recordHistory } from './db.mjs';
 
 /** Тип связи с точки зрения самой задачи → тип с точки зрения второй задачи. */
@@ -27,8 +28,9 @@ export function registerLinks({ add }, { db }) {
     const { type } = ctx.body;
     if (typeof type !== 'string' || !Object.hasOwn(LINK_TYPES, type)) throw new HttpError(400, 'Неизвестный тип связи');
     const task = getTask(db, ctx.params.id), other = getTask(db, parseId(ctx.body.task_id));
-    // Связь видна в обеих задачах, поэтому менять её может тот, кто вправе менять обе.
+    // Нужен доступ к обеим задачам и контроль хотя бы над одной из них.
     for (const t of [task, other]) requireTaskAccess(db, ctx.user, t, { write: true });
+    if (!canControl(db, ctx.user, task) && !canControl(db, ctx.user, other)) throw new HttpError(403, 'Связь может изменить только пользователь из поля «Контроль» одной из задач');
     if (task.id === other.id) throw new HttpError(400, 'Нельзя связать задачу с самой собой');
     const { kind, from, to } = stored(type, task.id, other.id), ts = nowISO();
     db.tx(() => {

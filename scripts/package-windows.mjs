@@ -18,7 +18,8 @@ for (const file of ['server.mjs', 'README.md', 'LICENSE']) if (fs.existsSync(pat
 const mobile = path.join(dest, 'mobile'); fs.mkdirSync(mobile, { recursive: true });
 for (const file of ['Orbita-Android.apk', 'Orbita-Android.html']) if (fs.existsSync(path.join(root, 'dist', file))) fs.copyFileSync(path.join(root, 'dist', file), path.join(mobile, file));
 fs.copyFileSync(windowsNode, path.join(dest, 'node.exe'));
-fs.mkdirSync(path.join(dest, 'scripts')); fs.copyFileSync(path.join(root, 'scripts', 'update.mjs'), path.join(dest, 'scripts', 'update.mjs'));
+fs.mkdirSync(path.join(dest, 'scripts'));
+for (const name of ['update.mjs', 'windows-sessions.ps1']) fs.copyFileSync(path.join(root, 'scripts', name), path.join(dest, 'scripts', name));
 const launcher = [
   '@echo off',
   'chcp 65001 >nul',

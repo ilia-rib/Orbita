@@ -194,7 +194,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 .textarea { resize: vertical; min-height: 92px; line-height: 1.5; }
 .input:focus, .select:focus, .textarea:focus { border-color: #a5a6f2; box-shadow: 0 0 0 3px rgba(91,91,214,.1); }
 .input::placeholder, .textarea::placeholder { color: #a6b0c2; }
-.input:disabled, .select:disabled { background: var(--surface-2); color: var(--muted); }
+.input:disabled, .select:disabled, .textarea:disabled, .picker-static { background: var(--surface-2); color: var(--muted); }
 .input-sm, .select-sm { min-height: 32px; padding: 5px 9px; font-size: 12px; border-radius: 8px; }
 .select { appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23667085' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
@@ -785,3 +785,15 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   .gantt-label-head { padding: 12px 10px; }
   .gantt-label { padding: 7px 9px; }
 }
+
+/* 1.5.0 */
+.bell-btn { position: relative; }
+.bell-count { position: absolute; top: 0; right: -1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.notify-list { display: flex; flex-direction: column; gap: 4px; max-height: 60vh; overflow: auto; }
+.notify-row { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 10px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 12.5px; line-height: 1.5; text-align: left; color: var(--ink); cursor: pointer; }
+.notify-row > .grow { min-width: 0; overflow-wrap: anywhere; }
+.notify-row:hover { background: var(--surface-3); } .notify-row.unread { background: #eef0ff; }
+.gantt-bar.locked { cursor: pointer; }
+.board-tools { display: contents; }
+.board-top .select, .board-top .search-box { width: auto; } .board-top .search-box { flex: 0 1 200px; }
+.board-card .task-key .dot-lg { display: inline-block; width: 8px; height: 8px; margin-right: 2px; }
