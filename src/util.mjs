@@ -1,4 +1,4 @@
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 export const APP_NAME = 'Орбита';
 
 export const nowISO = () => new Date().toISOString();
@@ -19,6 +19,11 @@ export function parseJson(value, fallback) {
 export function cleanString(value, max = 10000) {
   if (value == null) return '';
   return String(value).replace(/\u0000/g, '').trim().slice(0, max);
+}
+
+/** Список положительных целых ID без повторов. */
+export function idList(value) {
+  return [...new Set((Array.isArray(value) ? value : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
 }
 
 export function boolInt(value) {
@@ -46,6 +51,15 @@ export function requireString(value, label, { min = 1, max = 200 } = {}) {
   const s = cleanString(value, max + 1);
   if (s.length < min) throw new HttpError(400, `Поле «${label}» обязательно`);
   if (s.length > max) throw new HttpError(400, `Поле «${label}» длиннее ${max} символов`);
+  return s;
+}
+
+/** Небольшая картинка для значка. Клиент уменьшает её заранее; сервер принимает только готовый data URL. */
+export function optionalAvatar(value) {
+  if (value == null || value === '') return '';
+  const s = String(value);
+  if (s.length > 80_000) throw new HttpError(400, 'Изображение слишком большое');
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(s)) throw new HttpError(400, 'Изображение должно быть в формате PNG, JPEG или WebP');
   return s;
 }
 

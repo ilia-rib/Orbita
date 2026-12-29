@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.2.0';
+  OB.VERSION = '1.3.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -79,7 +79,7 @@
     text: 'Строка', textarea: 'Текст', number: 'Число', date: 'Дата', select: 'Выбор из списка', multiselect: 'Множественный выбор',
     user: 'Пользователь', checkbox: 'Флажок', url: 'Ссылка', tags: 'Теги', priority: 'Приоритет', status: 'Статус', computed: 'Вычисляемое',
   };
-  OB.USER_COLORS = ['#6366f1', '#2563eb', '#0891b2', '#0d9488', '#16a34a', '#d97706', '#ea580c', '#dc2626', '#db2777', '#9333ea', '#475569'];
+  OB.USER_COLORS = ['#6366f1', '#2563eb', '#0891b2', '#0d9488', '#16a34a', '#d97706', '#ea580c', '#dc2626', '#db2777', '#9333ea', '#475569', '#78716c', '#0f766e', '#1e3a8a', '#7f1d1d', '#111827'];
   OB.NOTE_COLORS = ['#fff7d6', '#ffedd5', '#fee2e2', '#fce7f3', '#ede9fe', '#dbeafe', '#ccfbf1', '#dcfce7', '#f1f5f9', '#ffffff'];
   OB.deptColors = OB.USER_COLORS;
 
@@ -123,16 +123,44 @@
   OB.projectFields = (pid) => (OB.state ? OB.state.fields.filter(f => f.project_id === Number(pid)).sort((a, b) => a.position - b.position || a.id - b.id) : []);
   OB.projectStatuses = (pid) => (OB.state ? OB.state.statuses.filter(s => s.project_id === Number(pid)).sort((a, b) => a.position - b.position || a.id - b.id) : []);
   OB.projectBoards = (pid) => (OB.state ? OB.state.boards.filter(b => b.project_id === Number(pid)) : []);
-  OB.projectMembers = (pid) => (OB.state ? OB.state.project_members.filter(m => m.project_id === Number(pid)).map(m => ({ ...m, user: OB.user(m.user_id) })).filter(m => m.user) : []);
+  /** Личные участники проекта. */
+  OB.directMembers = (pid) => (OB.state ? OB.state.project_members.filter(m => m.project_id === Number(pid)).map(m => ({ ...m, user: OB.user(m.user_id) })).filter(m => m.user) : []);
+  OB.group = (id) => ((OB.state && OB.state.user_groups) || []).find(g => g.id === Number(id)) || null;
+  OB.groupUserIds = (id) => ((OB.state && OB.state.group_members) || []).filter(m => m.group_id === Number(id)).map(m => m.user_id);
+  OB.projectGroups = (pid) => ((OB.state && OB.state.project_groups) || []).filter(g => g.project_id === Number(pid)).map(g => ({ ...g, group: OB.group(g.group_id) })).filter(g => g.group);
+  /** Все, у кого есть доступ к проекту: лично или через группу. Роль — самая сильная из имеющихся. */
+  OB.projectMembers = function (pid) {
+    const rank = { reader: 1, member: 2, manager: 3 }, map = new Map();
+    const put = (m) => { const old = map.get(m.user_id); if (!old || rank[m.role] > rank[old.role]) map.set(m.user_id, m); };
+    OB.directMembers(pid).forEach(put);
+    for (const g of OB.projectGroups(pid)) for (const uid of OB.groupUserIds(g.group_id)) { const user = OB.user(uid); if (user) put({ project_id: Number(pid), user_id: uid, role: g.role || g.group.role, user }); }
+    return [...map.values()];
+  };
+  /** Моя роль в проекте. Её считает сервер; для снимков прежних версий определяем по участникам. */
+  OB.projectRole = function (pid) {
+    const p = OB.project(pid), me = OB.me(); if (!p || !me) return null;
+    if (p.my_role) return p.my_role;
+    if (me.role === 'admin' || p.lead_id === me.id) return 'manager';
+    const m = OB.directMembers(pid).find(x => x.user_id === me.id); return m ? m.role : null;
+  };
+  OB.canEdit = (pid) => ['member', 'manager'].includes(OB.projectRole(pid));
+  /** Право менять сам проект; на телефоне оно есть, а настройка полей, статусов и участников — только на компьютере. */
+  OB.canEditProject = (pid) => OB.projectRole(pid) === 'manager';
+  OB.editableProjects = () => (OB.state ? OB.state.projects.filter(p => !p.archived && OB.canEdit(p.id)) : []);
+  OB.assigneeIds = (t) => t.assignee_ids || (t.assignee_id ? [t.assignee_id] : []);
+  OB.assignees = (t) => OB.assigneeIds(t).map(OB.user).filter(Boolean);
+  OB.isAssignee = (t, uid) => OB.assigneeIds(t).includes(Number(uid));
+  OB.assigneeNames = (t) => OB.assignees(t).map(u => u.display_name).join(', ');
+  /** Значки исполнителей; при withName единственный исполнитель подписан именем. */
+  OB.assigneesHTML = function (t, { withName = false, max = 3 } = {}) {
+    const list = OB.assignees(t); if (!list.length) return '';
+    if (list.length === 1) return withName ? `<span class="row gap-6">${OB.avatar(list[0], 'sm')}<span class="nowrap">${OB.esc(list[0].display_name)}</span></span>` : OB.avatar(list[0], 'sm');
+    return `<span class="row gap-6" title="${OB.esc(OB.assigneeNames(t))}"><span class="avatar-stack">${list.slice(0, max).map(u => OB.avatar(u, 'sm')).join('')}</span>${list.length > max ? `<span class="muted small">+${list.length - max}</span>` : ''}</span>`;
+  };
   OB.isAdmin = () => { const me = OB.me(); return !!me && me.role === 'admin' && OB.mode !== 'offline'; };
   OB.canManage = function (pid) {
     if (OB.mode === 'offline') return false;
-    const me = OB.me(); if (!me) return false;
-    if (me.role === 'admin') return true;
-    const p = OB.project(pid); if (!p) return false;
-    if (p.lead_id === me.id) return true;
-    const m = OB.state.project_members.find(m => m.project_id === Number(pid) && m.user_id === me.id);
-    return !!m && m.role === 'manager';
+    return OB.canEditProject(pid);
   };
   OB.can = { manageProject: OB.canManage, admin: OB.isAdmin };
   OB.activeUsers = () => (OB.state ? OB.state.users.filter(u => u.active) : []);
@@ -145,7 +173,12 @@
   };
   OB.avatar = function (user, size = '') {
     if (!user) return `<span class="avatar ${size}" style="background:#cbd5e1" title="Не назначен">—</span>`;
+    if (user.avatar) return `<span class="avatar ${size}" title="${OB.esc(user.display_name)}"><img src="${OB.esc(user.avatar)}" alt=""></span>`;
     return `<span class="avatar ${size}" style="background:${OB.esc(user.color || '#6366f1')}" title="${OB.esc(user.display_name)}">${OB.esc(OB.initial(user.display_name))}</span>`;
+  };
+  OB.projectIcon = function (p, style = '') {
+    if (p.avatar) return `<span class="project-icon" style="${style}"><img src="${OB.esc(p.avatar)}" alt=""></span>`;
+    return `<span class="project-icon" style="background:${OB.esc(p.color || '#5b5bd6')};${style}">${OB.esc(Array.from(p.key).slice(0, 4).join(''))}</span>`;
   };
   OB.priorityHTML = function (p) { const m = OB.PRIORITIES[p] || OB.PRIORITIES.normal; return `<span class="priority ${p || 'normal'}"><span class="bars"><i></i><i></i><i></i></span>${m.label}</span>`; };
   OB.statusChip = function (status, extra = '') {
@@ -157,7 +190,7 @@
     if (field.builtin) {
       switch (field.key) {
         case 'title': return task.title; case 'description': return task.description; case 'status': return task.status_id;
-        case 'assignee': return task.assignee_id; case 'priority': return task.priority; case 'type': return task.type;
+        case 'assignee': return OB.assigneeIds(task); case 'priority': return task.priority; case 'type': return task.type;
         case 'start_date': return task.start_date; case 'due_date': return task.due_date; case 'planned_date': return task.planned_date;
         case 'actual_date': return task.actual_date; case 'estimate_minutes': return task.estimate_minutes;
         case 'spent_minutes': return task.spent_minutes; case 'auto_elapsed': return task.auto_elapsed_minutes;
@@ -186,6 +219,7 @@
     const v = OB.fieldValue(task, field);
     if (field.type === 'status') { const s = OB.status(v); return s ? OB.statusChip(s) : '—'; }
     if (field.type === 'priority') return OB.priorityHTML(v || task.priority);
+    if (field.key === 'assignee' && field.builtin) return OB.assigneesHTML(task, { withName: true }) || '—';
     if (field.type === 'user') { const u = OB.user(v); return u ? `<span class="row gap-6">${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span></span>` : '—'; }
     if (field.type === 'date') return v ? OB.fmtDate(v, { year: true }) : '—';
     if (field.type === 'checkbox') return v ? 'Да' : 'Нет';
@@ -202,8 +236,8 @@
     return v === null || v === undefined || v === '' ? '—' : OB.esc(v);
   };
   OB.taskSearchText = function (t, extra = '') {
-    const p = OB.project(t.project_id); const a = OB.user(t.assignee_id);
-    return `${t.key} ${t.title} ${t.description || ''} ${p ? p.name + ' ' + p.key : ''} ${a ? a.display_name : ''} ${(t.tags || []).join(' ')} ${extra}`.toLowerCase();
+    const p = OB.project(t.project_id);
+    return `${t.key} ${t.title} ${t.description || ''} ${p ? p.name + ' ' + p.key : ''} ${OB.assigneeNames(t)} ${(t.tags || []).join(' ')} ${extra}`.toLowerCase();
   };
 
   // ---------- UI helpers ----------
@@ -274,6 +308,8 @@
     return `<div class="empty-state"><div class="empty-icon">${OB.icon(icon, 25)}</div><h3>${OB.esc(title)}</h3><p>${text}</p>${action}</div>`;
   };
   OB.download = function (filename, content, mime = 'application/octet-stream') {
+    // Код проекта может содержать любые символы, а имя файла — нет.
+    filename = String(filename).replace(/[\u0000-\u001f\\/:*?"<>|]/g, '_');
     const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
     // In the native Android WebView, blob downloads do not work through <a download>, so save via MediaStore bridge.
     if (OB.native && OB.native.available) { OB.native.saveBlob(filename, blob).catch(e => OB.error(e)); return; }
@@ -284,10 +320,11 @@
   OB.readFile = function (file, as = 'text') {
     return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Не удалось прочитать файл')); if (as === 'dataurl') r.readAsDataURL(file); else r.readAsText(file); });
   };
-  OB.pickFile = function (accept = '.json') {
+  /** Возвращает выбранный файл или null; при multiple — массив файлов. */
+  OB.pickFile = function (accept = '.json', multiple = false) {
     return new Promise((resolve) => {
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.style.display = 'none';
-      inp.onchange = () => { resolve(inp.files && inp.files[0] ? inp.files[0] : null); inp.remove(); };
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept; inp.multiple = multiple; inp.style.display = 'none';
+      inp.onchange = () => { resolve(multiple ? Array.from(inp.files || []) : (inp.files && inp.files[0]) || null); inp.remove(); };
       document.body.appendChild(inp); inp.click();
     });
   };
@@ -323,7 +360,9 @@
     return `<div class="legend">${segments.map(s => `<div class="legend-item"><span class="dot" style="background:${OB.esc(s.color || '#6366f1')}"></span><span>${OB.esc(s.label)}</span><span class="n">${s.value}${total === 'percent' ? ` · ${Math.round(s.value / sum * 100)}%` : ''}</span></div>`).join('')}</div>`;
   };
   OB.getInitialsColor = function (id) { return OB.USER_COLORS[(Number(id) || 0) % OB.USER_COLORS.length]; };
-  OB.roleLabel = (role) => ({ admin: 'Администратор', manager: 'Руководитель', member: 'Сотрудник' }[role] || role);
+  OB.roleLabel = (role) => ({ admin: 'Администратор', manager: 'Руководитель', member: 'Сотрудник', reader: 'Читатель' }[role] || role);
+  OB.PROJECT_ROLES = [{ value: 'member', label: 'Участник' }, { value: 'manager', label: 'Руководитель проекта' }, { value: 'reader', label: 'Читатель — только просмотр' }];
+  OB.projectRoleLabel = (role) => ({ member: 'Участник', manager: 'Руководитель', reader: 'Читатель' }[role] || role);
   /** Автор действия. Если администратор работал от чужого имени, показываем обоих. */
   OB.actorHTML = function (name, adminName) {
     return adminName ? `<b>${OB.esc(adminName)}</b> <span class="muted">(администратор) от имени</span> <b>${OB.esc(name || 'удалённого пользователя')}</b>` : `<b>${OB.esc(name || 'Система')}</b>`;
@@ -334,6 +373,10 @@
     if (field === 'status_id') return 'Статус';
     if (field === 'priority') return 'Приоритет';
     if (field === 'assignee_id') return 'Исполнитель';
+    if (field === 'assignee_ids') return 'Исполнители';
+    if (field === 'visibility') return 'Видимость';
+    if (field === 'attachment') return 'Добавлен файл';
+    if (field === 'attachment_deleted') return 'Удалён файл';
     if (field === 'type') return 'Тип задачи';
     if (field === 'start_date') return 'Планируемое начало';
     if (field === 'due_date') return 'Срок выполнения';
@@ -361,6 +404,8 @@
     if (val === null || val === undefined || val === '') return '—';
     if (field === 'status_id') { const s = OB.status(val); return s ? s.name : val; }
     if (field === 'priority') return (OB.PRIORITIES[val] || {}).label || val;
+    if (field === 'assignee_ids') { try { return JSON.parse(val).map(id => { const u = OB.user(id); return u ? u.display_name : id; }).join(', ') || '—'; } catch { return val; } }
+    if (field === 'visibility') return val === 'restricted' ? 'только выбранные' : 'все участники проекта';
     if (field === 'assignee_id') { const u = OB.user(val); return u ? u.display_name : val; }
     if (['start_date', 'due_date', 'planned_date', 'actual_date'].includes(field)) return OB.fmtDate(val, { year: true });
     if (field === 'estimate_minutes' || field === 'spent_minutes') return OB.fmtMinutes(val);

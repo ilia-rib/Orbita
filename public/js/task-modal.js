@@ -20,6 +20,10 @@
     if (field.type === 'priority') {
       return `<select class="select${small}" ${common}>${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), v || 'normal')}</select>`;
     }
+    if (field.builtin && field.key === 'assignee') {
+      const pid = opts.projectId || opts.task?.project_id;
+      return OB.pickerHTML('assignee', OB.assigneeItems(pid, v || []), v || [], { empty: 'Не назначен' });
+    }
     if (field.type === 'user') {
       return `<select class="select${small}" ${common}>${OB.userOptions(v, 'Не назначен')}</select>`;
     }
@@ -60,6 +64,7 @@
   function readControl(root, field) {
     const key = cleanKey(field.key);
     if (field.type === 'computed') return undefined;
+    if (field.builtin && field.key === 'assignee') return OB.readPicker(root, 'assignee');
     if (field.type === 'multiselect') {
       return Array.from(root.querySelectorAll(`input[data-ms="${key}"]:checked`)).map(el => el.value);
     }
@@ -82,7 +87,7 @@
   function taskValue(task, field) {
     if (field.builtin) {
       if (field.key === 'status') return task.status_id;
-      if (field.key === 'assignee') return task.assignee_id;
+      if (field.key === 'assignee') return OB.assigneeIds(task);
       if (field.key === 'estimate_minutes') return task.estimate_minutes || 0;
       if (field.key === 'spent_minutes') return task.spent_minutes || 0;
       if (field.key === 'auto_elapsed') return task.auto_elapsed_minutes;
@@ -127,7 +132,7 @@
     if (project) descParts.push(`Проект: ${project.name}`);
     if (status) descParts.push(`Статус: ${status.name}`);
     if (task.description) descParts.push(task.description);
-    if (task.assignee_id && OB.user(task.assignee_id)) descParts.push(`Исполнитель: ${OB.user(task.assignee_id).display_name}`);
+    if (OB.assigneeNames(task)) descParts.push(`Исполнители: ${OB.assigneeNames(task)}`);
     if (opts.url) descParts.push(`Открыть в Орбите: ${opts.url}`);
     return OB.makeICS([{ uid: `orbita-task-${task.id}@local`, title, description: descParts.join('\n'), date: task.due_date || task.start_date || OB.today(), allDay: true, alarm: true }], { calName: 'Орбита — задачи' });
   };
@@ -194,7 +199,8 @@
       const typeField = OB.projectFields(task.project_id).find(f => f.builtin && f.key === 'type');
       const typeOpt = typeField ? (typeField.options || []).find(o => o.value === task.type) : null;
       const { left, right } = makeTaskLayout(OB.state, task);
-      const canDelete = OB.isAdmin() || OB.canManage(task.project_id) || (OB.me() && task.reporter_id === OB.me().id);
+      const editable = canEdit(task), files = OB.filesOf({ task_id: task.id });
+      const canDelete = editable && (OB.isAdmin() || OB.canManage(task.project_id) || (OB.me() && task.reporter_id === OB.me().id));
       let body = '';
       if (tab === 'details') {
         const leftHtml = left.map(f => {
@@ -220,15 +226,26 @@
       } else if (tab === 'comments') {
         const list = comments.map(c => {
           const u = OB.user(c.user_id);
-          const canDel = OB.isAdmin() || (OB.me() && c.user_id === OB.me().id);
+          const canDel = editable && (OB.isAdmin() || (OB.me() && c.user_id === OB.me().id));
           return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${esc(c.body)}</div></div></div>`;
         }).join('');
-        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div><div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div></div></div>`;
+        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div>` : ''}</div></div>`;
+      } else if (tab === 'files') {
+        body = `<div class="drawer-body"><div class="section-title mb-8">Файлы задачи</div>${OB.filesHTML({ task_id: task.id, project_id: task.project_id })}</div>`;
+      } else if (tab === 'access') {
+        const members = OB.projectMembers(task.project_id).map(m => m.user);
+        body = `<div class="drawer-body" data-no-dirty><div class="section-title mb-8">Кто видит задачу</div><div class="stack gap-8 mb-16">
+          <label class="checkbox"><input type="radio" name="task-visibility" value="project" ${task.visibility !== 'restricted' ? 'checked' : ''}><span>Все участники проекта</span></label>
+          <label class="checkbox"><input type="radio" name="task-visibility" value="restricted" ${task.visibility === 'restricted' ? 'checked' : ''}><span>Только выбранные</span></label></div>
+          <div data-role="viewers" class="${task.visibility === 'restricted' ? '' : 'hidden'}">${OB.viewersHTML(task, { users: members, groups: OB.projectGroups(task.project_id).map(g => g.group) })}<div class="muted small mt-8">Автор, исполнители, руководители проекта и администратор видят задачу всегда. Выбрать можно тех, у кого есть доступ к проекту.</div></div>
+          <button class="btn btn-primary mt-16" data-role="save-access">${OB.icon('save', 15)} Сохранить видимость</button></div>`;
       } else {
         const items = history.map(h => {
           const u = OB.user(h.user_id); const label = OB.labelsForHistory(h.field, task, task.project_id);
           let text;
           if (h.field === 'comment_deleted') text = 'удалил(а) комментарий';
+          else if (h.field === 'attachment') text = `добавил(а) файл «${esc(h.new_value || '')}»`;
+          else if (h.field === 'attachment_deleted') text = `удалил(а) файл «${esc(h.old_value || '')}»`;
           else if (h.field === 'created') text = `создал(а) задачу ${esc(h.new_value || '')}`;
           else if (h.field === 'comment') text = `оставил(а) комментарий: «${esc(h.new_value || '')}»`;
           else if (h.field === 'status_category') text = `изменил(а) категорию статуса`;
@@ -242,20 +259,21 @@
       return `<div class="drawer-head">
         <div class="grow"><div class="keys"><span class="task-key">${esc(task.key)}</span>${project ? `<span class="muted small">${esc(project.name)}</span>` : ''}${typeOpt ? `<span class="badge badge-outline">${esc(typeOpt.label)}</span>` : ''}</div>
           <textarea class="title-input" data-role="title" rows="1" ${canEdit(task) ? '' : 'disabled'}>${esc(task.title)}</textarea>
-          <div class="meta-list" style="margin-top:4px">${status ? OB.statusChip(status) : ''}${OB.priorityHTML(task.priority)}${task.due_date ? `<span class="${OB.isOverdue(task) ? 'overdue-text' : ''}">${OB.icon('calendar', 13)} ${OB.fmtDate(task.due_date, { year: true })}</span>` : ''}${task.assignee_id && OB.user(task.assignee_id) ? `<span>${OB.avatar(OB.user(task.assignee_id), 'sm')} ${esc(OB.user(task.assignee_id).display_name)}</span>` : ''}</div>
+          <div class="meta-list" style="margin-top:4px">${status ? OB.statusChip(status) : ''}${OB.priorityHTML(task.priority)}${task.due_date ? `<span class="${OB.isOverdue(task) ? 'overdue-text' : ''}">${OB.icon('calendar', 13)} ${OB.fmtDate(task.due_date, { year: true })}</span>` : ''}${OB.assigneesHTML(task, { withName: true })}${task.visibility === 'restricted' ? `<span title="Задачу видят только выбранные">${OB.icon('lock', 13)} Ограниченный доступ</span>` : ''}${editable ? '' : '<span class="badge badge-neutral">Только просмотр</span>'}</div>
         </div>
         <button class="icon-btn" data-role="close-drawer" aria-label="Закрыть">${OB.icon('x', 20)}</button>
       </div>
-      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('history', 'История', 'history')}</div>
+      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
       ${body}
       <div class="drawer-foot">
         <div class="left row">${canDelete ? `<button class="btn btn-sm btn-danger-soft" data-role="delete-task">${OB.icon('trash', 14)} Удалить</button>` : ''}<span class="muted small" data-role="saved-hint">Изменено ${OB.timeAgo(task.updated_at)}</span></div>
         <button class="btn btn-sm" data-role="ics-task" title="Сохранить встречу/срок в файл календаря">${OB.icon('calendar', 14)} В календарь</button>
-        <button class="btn btn-primary" data-role="save-task">${OB.icon('save', 15)} Сохранить</button>
+        ${editable ? `<button class="btn btn-primary" data-role="save-task">${OB.icon('save', 15)} Сохранить</button>` : ''}
       </div>`;
     }
 
-    function canEdit(task) { return OB.mode !== 'offline' || true; }
+    function canEdit(task) { return OB.canEdit(task.project_id); }
+    function canShare(task) { return OB.mode !== 'offline' && canEdit(task) && (OB.canManage(task.project_id) || task.reporter_id === OB.me().id); }
 
     function markDirty() { dirty = true; const t = ref.dialog.querySelector('[data-role="title"]'); if (t) titleDraft = t.value; const hint = ref.dialog.querySelector('[data-role="saved-hint"]'); if (hint) { hint.textContent = 'Есть несохранённые изменения'; hint.style.color = 'var(--warning)'; } }
 
@@ -270,11 +288,17 @@
       }
       el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; render(); if (activeTab === 'history') loadHistory(); });
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
-      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
+      if (!canEdit(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { i.disabled = true; });
+      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
       el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
       el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
       el.querySelector('[data-open-project-settings]')?.addEventListener('click', () => { OB.rerender && OB.rerender(); dirty = false; ref.close(); location.hash = '#/projects?settings=' + task.project_id; });
+      OB.bindFiles(el, { task_id: task.id, project_id: task.project_id }, () => { fullHistory = null; if (!dirty) baseTask = snapshot(getTask()); render(); });
+      el.querySelectorAll('[name="task-visibility"]').forEach(r => r.onchange = () => el.querySelector('[data-role="viewers"]').classList.toggle('hidden', r.value !== 'restricted'));
+      el.querySelector('[data-role="save-access"]')?.addEventListener('click', async () => {
+        try { await OB.api('PATCH', '/api/tasks/' + task.id, { visibility: el.querySelector('[name="task-visibility"]:checked').value, ...OB.readViewers(el) }); fullHistory = null; await OB.refresh(); render(); OB.success('Видимость задачи сохранена'); } catch (e) { OB.error(e); }
+      });
       el.querySelector('[data-role="add-comment"]')?.addEventListener('click', addComment);
       el.querySelector('[data-role="comment-input"]')?.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') addComment(); });
       el.querySelectorAll('[data-delete-comment]').forEach(btn => btn.onclick = async () => {
@@ -299,7 +323,7 @@
         const read = readControl(form, f);
         if (read === undefined) continue;
         if (f.builtin) {
-          const keyMap = { description: 'description', status: 'status_id', assignee: 'assignee_id', priority: 'priority', type: 'type', start_date: 'start_date', due_date: 'due_date', planned_date: 'planned_date', actual_date: 'actual_date', estimate_minutes: 'estimate_minutes', spent_minutes: 'spent_minutes', tags: 'tags' };
+          const keyMap = { description: 'description', status: 'status_id', assignee: 'assignee_ids', priority: 'priority', type: 'type', start_date: 'start_date', due_date: 'due_date', planned_date: 'planned_date', actual_date: 'actual_date', estimate_minutes: 'estimate_minutes', spent_minutes: 'spent_minutes', tags: 'tags' };
           const serverKey = keyMap[f.key] || f.key;
           const old = taskValue(task, f);
           if (JSON.stringify(old ?? null) !== JSON.stringify(read ?? null)) { patch[serverKey] = serverKey === 'tags' ? (read || []) : read; base[serverKey] = old; }
@@ -345,8 +369,8 @@
   }
 
   function openCreateTask(opts = {}) {
-    const projects = OB.state.projects.filter(p => !p.archived);
-    if (!projects.length) { OB.toast('Сначала создайте проект', 'error'); return; }
+    const projects = OB.editableProjects();
+    if (!projects.length) { OB.toast(OB.state.projects.length ? 'В доступных проектах у вас только просмотр' : 'Сначала создайте проект', 'error'); return; }
     let projectId = opts.projectId && projects.some(p => p.id === Number(opts.projectId)) ? Number(opts.projectId) : projects[0].id;
     const ref = OB.openModal({
       title: 'Новая задача', sub: 'Задача появится в выбранном проекте', size: 'lg',
@@ -356,12 +380,13 @@
           <div class="field span-3"><label>Название задачи <span class="req">*</span></label><input class="input" name="title" maxlength="300" placeholder="Что нужно сделать?" required autofocus></div>
           <div class="field span-3"><label>Описание</label><textarea class="textarea" name="description" rows="3" placeholder="Детали, контекст, критерии готовности…"></textarea></div>
           <div class="field"><label>Статус</label><select class="select" name="status_id" data-role="status-select"></select></div>
-          <div class="field"><label>Исполнитель</label><select class="select" name="assignee_id">${OB.userOptions(null, 'Не назначен')}</select></div>
+          <div class="field"><label>Исполнители</label><div data-role="new-assignees"></div></div>
           <div class="field"><label>Приоритет</label><select class="select" name="priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), 'normal')}</select></div>
           <div class="field"><label>Срок выполнения</label><input type="date" class="input" name="due_date" value="${esc(opts.dueDate || '')}"></div>
           <div class="field"><label>Планируемое начало</label><input type="date" class="input" name="start_date" value="${esc(opts.startDate || '')}"></div>
           <div class="field"><label>Оценка, ч</label><input type="number" min="0" step="0.25" class="input" name="estimate_hours" placeholder="0"></div>
           <div class="field span-3"><label>Теги</label><input class="input" name="tags" placeholder="через запятую: срочно, клиент"></div>
+          ${OB.mode === 'offline' ? '' : `<div class="field span-3"><label class="checkbox"><input type="checkbox" data-role="new-restricted"><span>Ограничить видимость: показывать только выбранным</span></label><div class="hidden mt-8" data-role="new-viewers"></div></div>`}
           <div class="span-3" data-role="required-custom"></div>
         </div>
         <div class="auth-error mt-16 hidden" data-role="create-error"></div>
@@ -378,10 +403,13 @@
         function refreshProject() {
           projectId = Number(projectSelect.value);
           statusSelect.innerHTML = OB.statusOptions(projectId, opts.statusId || null);
+          form.querySelector('[data-role="new-assignees"]').innerHTML = OB.pickerHTML('assignee', OB.assigneeItems(projectId), [], { empty: 'Не назначен' });
+          const viewers = form.querySelector('[data-role="new-viewers"]'); if (viewers) viewers.innerHTML = OB.viewersHTML({}, { users: OB.projectMembers(projectId).map(m => m.user), groups: OB.projectGroups(projectId).map(g => g.group) });
           const reqFields = OB.projectFields(projectId).filter(f => !f.builtin && f.is_required);
           const fake = { project_id: projectId, custom: {} };
           requiredBox.innerHTML = reqFields.length ? `<div class="divider"></div><div class="eyebrow" style="margin-bottom:10px">Обязательные поля проекта</div><div class="form-grid">${reqFields.map(f => `<div class="field"><label>${esc(f.label)} <span class="req">*</span></label>${renderFieldControl(f, taskValue(fake, f), { task: fake, projectId })}${f.description ? `<span class="hint">${esc(f.description)}</span>` : ''}</div>`).join('')}</div>` : '';
         }
+        form.querySelector('[data-role="new-restricted"]')?.addEventListener('change', (e) => form.querySelector('[data-role="new-viewers"]').classList.toggle('hidden', !e.target.checked));
         projectSelect.addEventListener('change', () => { refreshProject(); });
         refreshProject();
         form.addEventListener('submit', async (e) => {
@@ -393,10 +421,11 @@
           if (!title) { errBox.textContent = 'Укажите название задачи'; errBox.classList.remove('hidden'); return; }
           const body = {
             project_id: Number(fd.get('project_id')), title, description: String(fd.get('description') || ''),
-            status_id: Number(fd.get('status_id')), assignee_id: fd.get('assignee_id') ? Number(fd.get('assignee_id')) : null,
+            status_id: Number(fd.get('status_id')), assignee_ids: OB.readPicker(form, 'assignee'),
             priority: String(fd.get('priority') || 'normal'), due_date: fd.get('due_date') || null, start_date: fd.get('start_date') || null,
             estimate_minutes: OB.hoursToMins(fd.get('estimate_hours') || 0), tags: String(fd.get('tags') || '').split(',').map(x => x.trim()).filter(Boolean),
           };
+          if (form.querySelector('[data-role="new-restricted"]')?.checked) Object.assign(body, { visibility: 'restricted' }, OB.readViewers(form));
           const allCustom = OB.projectFields(body.project_id).filter(f => !f.builtin);
           const custom = {};
           for (const f of allCustom) {

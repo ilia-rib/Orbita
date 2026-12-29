@@ -18,6 +18,7 @@ for (const file of ['server.mjs', 'README.md', 'LICENSE']) if (fs.existsSync(pat
 const mobile = path.join(dest, 'mobile'); fs.mkdirSync(mobile, { recursive: true });
 for (const file of ['Orbita-Android.apk', 'Orbita-Android.html']) if (fs.existsSync(path.join(root, 'dist', file))) fs.copyFileSync(path.join(root, 'dist', file), path.join(mobile, file));
 fs.copyFileSync(windowsNode, path.join(dest, 'node.exe'));
+fs.mkdirSync(path.join(dest, 'scripts')); fs.copyFileSync(path.join(root, 'scripts', 'update.mjs'), path.join(dest, 'scripts', 'update.mjs'));
 const launcher = [
   '@echo off',
   'chcp 65001 >nul',
@@ -35,6 +36,15 @@ const launcher = [
   'pause >nul',
 ].join('\r\n');
 fs.writeFileSync(path.join(dest, 'Орбита.bat'), launcher, 'utf8');
+const updater = [
+  '@echo off',
+  'chcp 65001 >nul',
+  'title Орбита — обновление',
+  '"%~dp0node.exe" "%~dp0scripts\\update.mjs" "%~1"',
+  'echo.',
+  'pause',
+].join('\r\n');
+fs.writeFileSync(path.join(dest, 'Обновить.bat'), updater, 'utf8');
 fs.mkdirSync(path.join(dest, 'data'), { recursive: true });
 fs.writeFileSync(path.join(dest, 'data', 'README.txt'), 'Здесь будет создана база orbita.db при первом запуске.\r\nДля переноса базы скопируйте orbita.db сюда с другого компьютера при остановленном сервере.\r\n', 'utf8');
 console.log(`Windows package created: ${dest}`);

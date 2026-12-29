@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { parseJson } from './util.mjs';
 
 const norm = (params) => params.map(v => v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
 
@@ -175,6 +176,73 @@ const MIGRATIONS = [
      data TEXT NOT NULL, deleted_at TEXT NOT NULL
    );
    CREATE INDEX idx_deleted_tasks_project ON deleted_tasks(project_id);`,
+  // 1.3.0: группы, видимость, несколько исполнителей, личные данные, файлы, обратная связь.
+  // tasks.assignee_id остаётся первым исполнителем: на него рассчитаны прежние телефоны и пакеты USB.
+  `ALTER TABLE users ADD COLUMN middle_name TEXT NOT NULL DEFAULT '';
+   ALTER TABLE users ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
+   ALTER TABLE users ADD COLUMN personal_viewer INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE projects ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
+   ALTER TABLE tasks ADD COLUMN visibility TEXT NOT NULL DEFAULT 'project';
+   ALTER TABLE notes ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private';
+   CREATE TABLE user_groups (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+     color TEXT NOT NULL DEFAULT '#6366f1', role TEXT NOT NULL DEFAULT 'member', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+   );
+   CREATE TABLE group_members (
+     group_id INTEGER NOT NULL REFERENCES user_groups(id) ON DELETE CASCADE,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (group_id, user_id)
+   );
+   CREATE INDEX idx_group_members_user ON group_members(user_id);
+   CREATE TABLE project_groups (
+     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     group_id INTEGER NOT NULL REFERENCES user_groups(id) ON DELETE CASCADE, role TEXT, PRIMARY KEY (project_id, group_id)
+   );
+   CREATE VIEW project_roles AS SELECT project_id, user_id, MAX(CASE role WHEN 'manager' THEN 3 WHEN 'reader' THEN 1 ELSE 2 END) AS rank FROM (
+     SELECT project_id, user_id, role FROM project_members
+     UNION ALL SELECT pg.project_id, gm.user_id, COALESCE(pg.role, g.role) FROM project_groups pg
+       JOIN user_groups g ON g.id=pg.group_id JOIN group_members gm ON gm.group_id=pg.group_id
+   ) GROUP BY project_id, user_id;
+   CREATE TABLE task_assignees (
+     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (task_id, user_id)
+   );
+   CREATE INDEX idx_task_assignees_user ON task_assignees(user_id);
+   INSERT INTO task_assignees (task_id,user_id,position) SELECT id,assignee_id,0 FROM tasks WHERE assignee_id IS NOT NULL;
+   CREATE TABLE task_viewers (
+     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, group_id INTEGER REFERENCES user_groups(id) ON DELETE CASCADE
+   );
+   CREATE INDEX idx_task_viewers ON task_viewers(task_id);
+   CREATE TABLE note_viewers (
+     note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, group_id INTEGER REFERENCES user_groups(id) ON DELETE CASCADE
+   );
+   CREATE INDEX idx_note_viewers ON note_viewers(note_id);
+   CREATE TABLE user_personal (
+     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, updated_at TEXT NOT NULL
+   );
+   CREATE TABLE personal_access (
+     owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (owner_id, viewer_id)
+   );
+   CREATE TABLE attachments (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+     task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+     name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, created_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_attachments_project ON attachments(project_id);
+   CREATE INDEX idx_attachments_task ON attachments(task_id);
+   CREATE TABLE attachment_data (attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, data BLOB NOT NULL);
+   CREATE TABLE feedback (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, user_name TEXT NOT NULL,
+     kind TEXT NOT NULL, priority TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT
+   );
+   CREATE TABLE feedback_comments (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, feedback_id INTEGER NOT NULL REFERENCES feedback(id) ON DELETE CASCADE,
+     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, user_name TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_feedback_comments ON feedback_comments(feedback_id);`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
@@ -286,7 +354,8 @@ export function recordHistory(db, taskId, userId, changes, ts) {
 export function archiveTasks(db, tasks, ts) {
   const users = new Map(db.all('SELECT id,display_name FROM users').map(u => [String(u.id), u.display_name]));
   const statuses = new Map(db.all('SELECT id,name FROM statuses').map(s => [String(s.id), s.name]));
-  const readable = (field, v) => (v == null ? null : field === 'status_id' ? statuses.get(v) ?? v : field === 'assignee_id' ? users.get(v) ?? v : v);
+  const names = (v) => parseJson(v, []).map(id => users.get(String(id)) ?? `#${id}`).join(', ');
+  const readable = (field, v) => (v == null ? null : field === 'assignee_ids' ? names(v) : field === 'status_id' ? statuses.get(v) ?? v : field === 'assignee_id' ? users.get(v) ?? v : v);
   for (const t of tasks) {
     const history = db.all('SELECT * FROM task_history WHERE task_id=? ORDER BY created_at DESC, id DESC', t.id).map(h => ({
       field: h.field, old_value: readable(h.field, h.old_value), new_value: readable(h.field, h.new_value), created_at: h.created_at,

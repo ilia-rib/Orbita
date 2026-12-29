@@ -30,7 +30,7 @@ export function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, username: u.username, display_name: u.display_name, email: u.email || '',
-    role: u.role, color: u.color || '#6366f1', active: !!u.active,
+    middle_name: u.middle_name || '', role: u.role, color: u.color || '#6366f1', avatar: u.avatar || '', active: !!u.active,
     created_at: u.created_at, updated_at: u.updated_at,
   };
 }
@@ -77,20 +77,26 @@ export function authenticate(db, token) {
 
 export function isAdmin(user) { return user && user.role === 'admin'; }
 
-export function canAccessProject(db, user, projectId) {
-  if (!user) return false;
-  if (isAdmin(user)) return !!db.get('SELECT id FROM projects WHERE id=?', projectId);
-  return !!db.get('SELECT p.id FROM projects p JOIN project_members pm ON pm.project_id=p.id WHERE p.id=? AND pm.user_id=?', projectId, user.id);
+const RANK_ROLES = [null, 'reader', 'member', 'manager'];
+
+/**
+ * Роль в проекте: самая сильная из личной роли и ролей групп; null — доступа нет.
+ * Пользователь с общей ролью «Читатель» остаётся читателем в любом проекте.
+ */
+export function projectRole(db, user, projectId) {
+  const p = user && db.get('SELECT id, lead_id FROM projects WHERE id=?', projectId);
+  if (!p) return null;
+  if (isAdmin(user)) return 'manager';
+  const rank = p.lead_id === user.id ? 3 : db.get('SELECT rank FROM project_roles WHERE project_id=? AND user_id=?', p.id, user.id)?.rank || 0;
+  return RANK_ROLES[user.role === 'reader' ? Math.min(rank, 1) : rank];
 }
 
-export function canManageProject(db, user, projectId) {
-  if (!user) return false;
-  if (isAdmin(user)) return !!db.get('SELECT id FROM projects WHERE id=?', projectId);
-  const project = db.get('SELECT id, lead_id FROM projects WHERE id=?', projectId);
-  if (!project) return false;
-  if (project.lead_id === user.id) return true;
-  const m = db.get('SELECT role FROM project_members WHERE project_id=? AND user_id=?', projectId, user.id);
-  return !!m && m.role === 'manager';
+export function canAccessProject(db, user, projectId) { return projectRole(db, user, projectId) !== null; }
+export function canManageProject(db, user, projectId) { return projectRole(db, user, projectId) === 'manager'; }
+
+export function canCreateProjects(db, user) {
+  if (['admin', 'manager'].includes(user.role)) return true;
+  return user.role !== 'reader' && !!db.get("SELECT 1 AS x FROM group_members gm JOIN user_groups g ON g.id=gm.group_id WHERE gm.user_id=? AND g.role='manager'", user.id);
 }
 
 export function requireAdmin(user) {
@@ -105,7 +111,36 @@ export function requireProjectManage(db, user, projectId) {
   if (!canManageProject(db, user, projectId)) throw new HttpError(403, 'Недостаточно прав для управления проектом');
 }
 
+const VIEWER_OF = {
+  task: 'SELECT 1 AS x FROM task_viewers v WHERE v.task_id=? AND (v.user_id=? OR v.group_id IN (SELECT group_id FROM group_members WHERE user_id=?))',
+  note: 'SELECT 1 AS x FROM note_viewers v WHERE v.note_id=? AND (v.user_id=? OR v.group_id IN (SELECT group_id FROM group_members WHERE user_id=?))',
+};
+
+/** Задачу с ограниченной видимостью видят руководители проекта, автор, исполнители и те, кто указан в списке. */
 export function canAccessTask(db, user, task) {
-  if (!task) return false;
-  return canAccessProject(db, user, task.project_id);
+  const role = task ? projectRole(db, user, task.project_id) : null;
+  if (!role) return false;
+  if (task.visibility !== 'restricted' || role === 'manager' || task.reporter_id === user.id) return true;
+  return !!db.get('SELECT 1 AS x FROM task_assignees WHERE task_id=? AND user_id=?', task.id, user.id) || !!db.get(VIEWER_OF.task, task.id, user.id, user.id);
+}
+
+function requireWriteRole(role) {
+  if (role === 'reader') throw new HttpError(403, 'У вас роль «Читатель»: можно только просматривать');
+}
+
+export function requireProjectWrite(db, user, projectId) {
+  requireProjectAccess(db, user, projectId);
+  requireWriteRole(projectRole(db, user, projectId));
+}
+
+export function requireTaskAccess(db, user, task, { write = false } = {}) {
+  if (!canAccessTask(db, user, task)) throw new HttpError(403, 'Нет доступа к задаче');
+  if (write) requireWriteRole(projectRole(db, user, task.project_id));
+}
+
+/** Личные данные видят владелец, администратор и те, кому администратор выдал разрешение. */
+export function canViewPersonal(db, user, ownerId) {
+  if (user.id === ownerId || isAdmin(user)) return true;
+  return !!db.get('SELECT 1 AS x FROM users WHERE id=? AND personal_viewer=1', user.id)
+    || !!db.get('SELECT 1 AS x FROM personal_access WHERE owner_id=? AND viewer_id=?', ownerId, user.id);
 }

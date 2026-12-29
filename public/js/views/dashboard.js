@@ -36,16 +36,16 @@
   }
 
   function compactTaskHTML(t) {
-    const p = OB.project(t.project_id); const s = OB.status(t.status_id); const u = OB.user(t.assignee_id);
+    const p = OB.project(t.project_id); const s = OB.status(t.status_id);
     return `<div class="compact-task" data-task-id="${t.id}">
       <div class="info"><div class="name">${OB.esc(t.title)}</div><div class="meta"><span class="task-key">${OB.esc(t.key)}</span>${s ? `<span class="row gap-4"><i style="width:6px;height:6px;border-radius:50%;background:${OB.esc(s.color)};display:inline-block"></i>${OB.esc(s.name)}</span>` : ''}${t.due_date ? `<span class="${OB.isOverdue(t) ? 'overdue-text' : ''}">${OB.fmtDate(t.due_date, { short: true })}</span>` : ''}</div></div>
-      ${u ? OB.avatar(u, 'sm') : ''}
+      ${OB.assigneesHTML(t)}
     </div>`;
   }
 
   function renderKpi(w, tasks) {
     const me = OB.me(); const today = OB.today();
-    const mineActive = tasks.filter(t => t.assignee_id === me.id && !OB.isDone(t)).length;
+    const mineActive = tasks.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t)).length;
     const overdue = tasks.filter(t => OB.isOverdue(t)).length;
     const doneWeek = tasks.filter(t => OB.isDone(t) && t.completed_at && (Date.now() - new Date(t.completed_at).getTime()) < 7 * 86400000).length;
     const spent30 = tasks.filter(t => t.updated_at && (Date.now() - new Date(t.updated_at).getTime()) < 30 * 86400000).reduce((s, t) => s + (Number(t.spent_minutes) || 0), 0);
@@ -63,7 +63,7 @@
       case 'kpi': return renderKpi(w, tasks);
       case 'my_tasks': {
         const me = OB.me(); const limit = Number(w.config.limit) || 6;
-        const list = tasks.filter(t => t.assignee_id === me.id && !OB.isDone(t)).sort((a, b) => (a.due_date || '9999') .localeCompare(b.due_date || '9999') || b.priority.localeCompare(a.priority)).slice(0, limit);
+        const list = tasks.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t)).sort((a, b) => (a.due_date || '9999') .localeCompare(b.due_date || '9999') || b.priority.localeCompare(a.priority)).slice(0, limit);
         return list.length ? list.map(compactTaskHTML).join('') : `<div class="empty-state" style="padding:24px 8px"><div class="empty-icon">${OB.icon('smile', 24)}</div><p>На вас нет активных задач. Отличный момент, чтобы запланировать следующую.</p></div>`;
       }
       case 'status_chart': {
@@ -74,8 +74,8 @@
       }
       case 'workload_chart': {
         const active = tasks.filter(t => !OB.isDone(t));
-        const rows = OB.activeUsers().map((u, i) => ({ label: u.display_name, color: u.color || CARD_COLORS[i % CARD_COLORS.length], value: active.filter(t => t.assignee_id === u.id).length, user: u })).filter(r => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 8);
-        const unassigned = active.filter(t => !t.assignee_id).length;
+        const rows = OB.activeUsers().map((u, i) => ({ label: u.display_name, color: u.color || CARD_COLORS[i % CARD_COLORS.length], value: active.filter(t => OB.isAssignee(t, u.id)).length, user: u })).filter(r => r.value > 0).sort((a, b) => b.value - a.value).slice(0, 8);
+        const unassigned = active.filter(t => !OB.assigneeIds(t).length).length;
         if (unassigned) rows.push({ label: 'Без исполнителя', color: '#94a3b8', value: unassigned });
         if (!rows.length) return `<div class="empty-state" style="padding:24px 8px"><p>Все активные задачи распределены — или их пока нет.</p></div>`;
         const max = Math.max(...rows.map(r => r.value));
@@ -92,7 +92,7 @@
         const ids = new Set(tasks.map(t => t.id)); const limit = Number(w.config.limit) || 8;
         const rows = OB.state.history.filter(h => ids.has(h.task_id)).slice(0, limit);
         if (!rows.length) return `<div class="empty-state" style="padding:24px 8px"><p>Событий пока нет.</p></div>`;
-        const labels = { status_id: 'изменил(а) статус', assignee_id: 'изменил(а) исполнителя', priority: 'изменил(а) приоритет', title: 'переименовал(а) задачу', description: 'обновил(а) описание', due_date: 'изменил(а) срок', estimate_minutes: 'изменил(а) оценку', spent_minutes: 'обновил(а) затраты', tags: 'изменил(а) теги', created: 'создал(а) задачу', comment: 'оставил(а) комментарий' };
+        const labels = { status_id: 'изменил(а) статус', assignee_id: 'изменил(а) исполнителя', assignee_ids: 'изменил(а) исполнителей', attachment: 'добавил(а) файл', attachment_deleted: 'удалил(а) файл', visibility: 'изменил(а) видимость', priority: 'изменил(а) приоритет', title: 'переименовал(а) задачу', description: 'обновил(а) описание', due_date: 'изменил(а) срок', estimate_minutes: 'изменил(а) оценку', spent_minutes: 'обновил(а) затраты', tags: 'изменил(а) теги', created: 'создал(а) задачу', comment: 'оставил(а) комментарий' };
         return rows.map(h => {
           const u = OB.user(h.user_id); const t = OB.task(h.task_id); const act = h.field.startsWith('custom.') ? 'обновил(а) поле' : (labels[h.field] || 'изменил(а) задачу');
           return `<div class="activity-item" ${t ? `data-task-id="${t.id}" style="cursor:pointer"` : ''}><div class="activity-icon">${OB.icon(h.field === 'comment' ? 'message' : h.field === 'created' ? 'sparkles' : 'edit', 13)}</div><div class="txt"><b>${OB.esc(u ? u.display_name : 'Система')}</b> ${act}${t ? ` <span class="task-key">${OB.esc(t.key)}</span>` : ''}<div class="time">${OB.timeAgo(h.created_at)}</div></div></div>`;
@@ -132,7 +132,7 @@
     const selected = selectedDashboard();
     const widgets = selected ? selected.widgets : defaultWidgets();
     const title = selected ? selected.name : 'Обзор';
-    const myTasks = OB.state.tasks.filter(t => t.assignee_id === me.id && !OB.isDone(t) && !t.archived);
+    const myTasks = OB.state.tasks.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t) && !t.archived);
     const next = myTasks.filter(t => t.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
     const canEdit = !selected || selected.owner_id === me.id || OB.isAdmin();
     root.innerHTML = `

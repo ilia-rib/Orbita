@@ -3,10 +3,14 @@
   const OB = window.Orbita;
   const KEY = 'orbita_offline_v1';
   const FORMAT = 'orbita-usb-sync', VERSION = 1;
-  const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
+  const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
+  const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
+  // Разделы, которых не было до 1.3.0: в старых данных и снимках их нет.
+  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments'];
   const COLLECTIONS = [
+    { name: 'projects', entity: 'project', keys: PROJECT_KEYS },
     { name: 'tasks', entity: 'task', keys: TASK_KEYS },
     { name: 'notes', entity: 'note', keys: NOTE_KEYS },
     { name: 'events', entity: 'event', keys: EVENT_KEYS },
@@ -27,7 +31,21 @@
     catch (e) { throw new OB.ApiError('Не удалось сохранить данные на устройстве: недостаточно места в локальном хранилище браузера.', 507); }
   }
   function load() {
-    try { const raw = localStorage.getItem(KEY); if (!raw) return false; db = JSON.parse(raw); if (!db || !db.state || !db.identity) return false; state = db.state; upgradeClientIds(); return true; } catch { return false; }
+    try { const raw = localStorage.getItem(KEY); if (!raw) return false; db = JSON.parse(raw); if (!db || !db.state || !db.identity) return false; state = db.state; upgradeData(db); upgradeClientIds(); return true; } catch { return false; }
+  }
+  /** Дополняет данные прежних версий: раньше у задачи был один исполнитель, а проекты на телефоне не менялись. */
+  function withAssignees(t) { if (t && !t.assignee_ids && 'assignee_id' in t) t.assignee_ids = t.assignee_id ? [t.assignee_id] : []; }
+  function upgradeState(st) {
+    for (const k of NEW_LISTS) if (!Array.isArray(st[k])) st[k] = [];
+    for (const t of st.tasks) withAssignees(t);
+    for (const p of st.projects) if (p.avatar === undefined) p.avatar = '';
+  }
+  function upgradeData(data) {
+    upgradeState(data.state);
+    if (!data.base) return;
+    for (const t of Object.values(data.base.tasks || {})) withAssignees(t);
+    if (!data.base.projects) data.base.projects = Object.fromEntries(data.state.projects.map(p => [p.id, pick(p, PROJECT_KEYS)]));
+    for (const e of data.exports || []) for (const x of e.changes.tasks || []) { withAssignees(x.values); withAssignees(x.base); }
   }
   // crypto.randomUUID недоступен на страницах content://, поэтому есть запасной вариант.
   function uuid() {
@@ -49,9 +67,11 @@
   function newPickNote(n) { return pick(n, NOTE_KEYS); }
   function newPickEvent(e) { return pick(e, EVENT_KEYS); }
   function makeBase(st) {
-    const base = { tasks: {}, notes: {}, events: {}, taskUpdatedAt: {}, noteUpdatedAt: {}, eventUpdatedAt: {} };
+    const base = { projects: {}, tasks: {}, notes: {}, events: {}, taskUpdatedAt: {}, noteUpdatedAt: {}, eventUpdatedAt: {} };
+    for (const p of st.projects) base.projects[p.id] = pick(p, PROJECT_KEYS);
     for (const t of st.tasks) { base.tasks[t.id] = newPickTask(t); base.taskUpdatedAt[t.id] = t.updated_at; }
-    for (const n of st.notes) { base.notes[n.id] = newPickNote(n); base.noteUpdatedAt[n.id] = n.updated_at; }
+    // Чужие заметки доступны только для чтения и обратно не отправляются.
+    for (const n of st.notes) if (!n.shared_with_me) { base.notes[n.id] = newPickNote(n); base.noteUpdatedAt[n.id] = n.updated_at; }
     for (const e of st.events) { base.events[e.id] = newPickEvent(e); base.eventUpdatedAt[e.id] = e.updated_at; }
     return base;
   }
@@ -81,8 +101,8 @@
     const removeTask = (id) => { to.comments = to.comments.filter(c => c.task_id !== id); to.history = to.history.filter(h => h.task_id !== id); };
     const copySideFields = (target, item, key) => {
       if (key === 'status_id') target.completed_at = item.completed_at;
-      if (key === 'assignee_id') target.assigned_at = item.assigned_at;
-      if (key === 'status_id' || key === 'assignee_id') refreshTaskAuto(target);
+      if (key === 'assignee_ids') { target.assigned_at = item.assigned_at; target.assignee_id = target.assignee_ids[0] || null; }
+      if (key === 'status_id' || key === 'assignee_ids') refreshTaskAuto(target);
     };
     const remapTask = (id) => (id < 0 ? (taskIds.get(id) ?? (keptTasks.has(id) ? id : null)) : id);
 
@@ -164,6 +184,20 @@
       if (!taskId || !to.tasks.some(t => t.id === taskId)) { report.dropped.push('комментарий: ' + c.body.slice(0, 60)); continue; }
       to.comments.push({ ...clone(c), task_id: taskId }); report.kept++;
     }
+    // Обращения и комментарии к ним с телефона только добавляются.
+    const feedbackIds = new Map();
+    for (const f of from.feedback) {
+      if (f.id > 0) continue;
+      const serverId = mappings[clientIdOf('feedback', f)];
+      feedbackIds.set(f.id, serverId || f.id);
+      if (!serverId) { to.feedback.unshift(clone(f)); report.kept++; }
+    }
+    for (const c of from.feedback_comments) {
+      if (c.id > 0 || mappings[clientIdOf('feedback_comment', c)]) continue;
+      const parent = c.feedback_id < 0 ? feedbackIds.get(c.feedback_id) : c.feedback_id;
+      if (!to.feedback.some(f => f.id === parent)) { report.dropped.push('комментарий: ' + c.body.slice(0, 60)); continue; }
+      to.feedback_comments.push({ ...clone(c), feedback_id: parent }); report.kept++;
+    }
     const ackedComments = (acked && acked.changes.comments) || [];
     for (const d of (prev.deleted && prev.deleted.comments) || []) {
       if (d.client_id && !mappings[d.client_id]) { next.deleted.comments.push(d); continue; }
@@ -207,8 +241,10 @@
         users: d.users || [], departments: d.departments || [], department_members: d.department_members || [],
         projects: d.projects || [], project_members: d.project_members || [], statuses: d.statuses || [], fields: d.fields || [],
         tasks: d.tasks || [], comments: d.comments || [], history: d.history || [], boards: d.boards || [], sprints: d.sprints || [],
-        dashboards: prevLocal.dashboards || [], reports: prevLocal.reports || [], notes: d.notes || [], events: d.events || [],
+        dashboards: prevLocal.dashboards || [], reports: prevLocal.reports || [], notes: (d.notes || []).concat(d.shared_notes || []), events: d.events || [],
+        ...Object.fromEntries(NEW_LISTS.map(k => [k, d[k] || []])),
       });
+      upgradeState(newState);
       const oldNext = db ? (db.nextLocalId || 0) : 0;
       const next = { format: FORMAT, version: VERSION, identity: { userId: Number(pkg.userId), username: pkg.username || me.username, deviceId: pkg.deviceId || 'android', serverId: pkg.serverId || null, serverCursor: Number(pkg.serverCursor) || 0, importedAt: now() }, state: newState, lastExportAt: null, lastResult: pkg.result || null, nextLocalId: oldNext, deleted: emptyDeleted(), exports: [], clientIdsUpgraded: true };
       next.base = makeBase(newState);
@@ -224,18 +260,24 @@
       if (!db || !state) throw err('Нет загруженных данных для экспорта.');
       const pkg = {
         format: FORMAT, version: VERSION, kind: 'changes', userId: db.identity.userId, username: db.identity.username,
-        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { tasks: [], notes: [], events: [], comments: [] },
+        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { projects: [], tasks: [], notes: [], events: [], comments: [], feedback: [], feedback_comments: [] },
       };
       const taskRef = (id) => { const t = id < 0 ? state.tasks.find(x => x.id === id) : null; return t ? { task_client_id: clientIdOf('task', t) } : {}; };
       const base = db.base || { tasks: {}, notes: {}, events: {} };
+      // Первого исполнителя передаём и в прежнем поле: его понимает сервер до 1.3.0.
+      const legacy = (x) => ({ ...x, assignee_id: (x.assignee_ids || [])[0] || null });
+      for (const p of state.projects) {
+        const b = (base.projects || {})[p.id], cur = pick(p, PROJECT_KEYS);
+        if (b && PROJECT_KEYS.some(k => !same(b[k], cur[k]))) pkg.changes.projects.push({ id: p.id, base: b, values: cur });
+      }
       for (const t of state.tasks) {
         if (t.id < 0) {
-          const values = newPickTask(t); values.project_id = t.project_id;
+          const values = legacy(newPickTask(t)); values.project_id = t.project_id;
           pkg.changes.tasks.push({ client_id: clientIdOf('task', t), values });
         } else {
           const b = base.tasks[t.id]; if (!b) continue; const cur = newPickTask(t);
           let changed = false; for (const k of TASK_KEYS) if (!same(b[k], cur[k])) { changed = true; break; }
-          if (changed) pkg.changes.tasks.push({ id: t.id, base: b, values: cur, base_updated_at: base.taskUpdatedAt?.[t.id] || null });
+          if (changed) pkg.changes.tasks.push({ id: t.id, base: legacy(b), values: legacy(cur), base_updated_at: base.taskUpdatedAt?.[t.id] || null });
         }
       }
       for (const d of (db.deleted?.tasks || [])) if (d.id) pkg.changes.tasks.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
@@ -251,6 +293,11 @@
       for (const d of (db.deleted?.events || [])) if (d.id) pkg.changes.events.push({ id: d.id, operation: 'delete', base_updated_at: d.base_updated_at || null });
       for (const c of state.comments) if (c.id < 0) pkg.changes.comments.push({ client_id: clientIdOf('comment', c), task_id: c.task_id, ...taskRef(c.task_id), values: { body: c.body } });
       for (const d of (db.deleted?.comments || [])) if (d.id) pkg.changes.comments.push({ id: d.id, operation: 'delete' });
+      for (const f of state.feedback) if (f.id < 0) pkg.changes.feedback.push({ client_id: clientIdOf('feedback', f), values: { kind: f.kind, priority: f.priority, title: f.title, body: f.body } });
+      for (const c of state.feedback_comments) if (c.id < 0) {
+        const parent = c.feedback_id < 0 ? state.feedback.find(f => f.id === c.feedback_id) : null;
+        pkg.changes.feedback_comments.push({ client_id: clientIdOf('feedback_comment', c), feedback_id: c.feedback_id, ...(parent ? { feedback_client_id: clientIdOf('feedback', parent) } : {}), values: { body: c.body } });
+      }
       return clone(pkg);
     },
     /** Запоминает выгруженный пакет, чтобы отличить в ответе уже обработанные правки от более поздних. */
@@ -266,6 +313,39 @@
   // ---------- offline HTTP-like request layer ----------
   function findIndex(arr, id) { return arr.findIndex(x => x.id === Number(id)); }
   function num(v) { return v === '' || v === null || v === undefined ? null : Number(v); }
+  // Сервер всё равно проверит права, но отказ лучше показать сразу, а не после обмена.
+  function requireWrite(pid) { if (!OB.canEdit(pid)) throw err('У вас роль «Читатель»: можно только просматривать', 403); }
+  function assigneesFrom(b, current = []) {
+    if (b.assignee_ids !== undefined) return [...new Set((b.assignee_ids || []).map(Number).filter(Boolean))];
+    if (b.assignee_id === undefined) return undefined;
+    const id = num(b.assignee_id), rest = current.slice(1).filter(x => x !== id); return id ? [id, ...rest] : rest;
+  }
+  function patchProject(id, b) {
+    const p = state.projects.find(x => x.id === id); if (!p) throw err('Проект не найден', 404);
+    if (!OB.canEditProject(id)) throw err('Недостаточно прав для управления проектом', 403);
+    if (b.name !== undefined && !String(b.name).trim()) throw err('Поле «Название проекта» обязательно');
+    for (const k of PROJECT_KEYS) if (b[k] !== undefined) p[k] = k === 'archived' ? (b[k] ? 1 : 0) : k === 'name' ? String(b[k]).trim() : b[k];
+    p.updated_at = now(); save(); return { ok: true };
+  }
+  function createFeedback(b) {
+    const title = String(b.title || '').trim(); if (!title) throw err('Поле «Суть обращения» обязательно');
+    const ts = now(), id = nextLocalId();
+    state.feedback.unshift({ id, _clientId: 'local-feedback-' + uuid(), user_id: state.me.id, user_name: state.me.display_name, kind: b.kind, priority: b.priority, title, body: String(b.body || '').trim(), status: 'open', created_at: ts, updated_at: ts, completed_at: null });
+    save(); return { id };
+  }
+  function commentFeedback(id, b) {
+    if (!state.feedback.some(f => f.id === id)) throw err('Обращение не найдено', 404);
+    const body = String(b.body || '').trim(); if (!body) throw err('Комментарий пуст');
+    const cid = nextLocalId();
+    state.feedback_comments.push({ id: cid, _clientId: 'local-feedback_comment-' + uuid(), feedback_id: id, user_id: state.me.id, user_name: state.me.display_name, body, created_at: now() });
+    save(); return { id: cid };
+  }
+  /** Менять с телефона можно только то, что ещё не ушло на компьютер. */
+  function localIndex(list, id) {
+    const i = list.findIndex(x => x.id === id); if (i < 0) throw err('Запись не найдена', 404);
+    if (id > 0) throw err('Эта запись уже есть на компьютере — изменить или удалить её можно там.', 403);
+    return i;
+  }
   function requireTask(id) { const t = state.tasks.find(x => x.id === Number(id)); if (!t) throw err('Задача не найдена', 404); return t; }
   function historyPush(taskId, field, oldValue, newValue) { state.history.unshift({ id: nextLocalId(), task_id: taskId, user_id: state.me.id, field, old_value: oldValue == null ? null : (typeof oldValue === 'string' ? oldValue : JSON.stringify(oldValue)), new_value: newValue == null ? null : (typeof newValue === 'string' ? newValue : JSON.stringify(newValue)), created_at: now() }); }
   function refreshTaskAuto(t) { t.auto_elapsed_minutes = t.assigned_at && t.completed_at ? Math.max(0, Math.round((new Date(t.completed_at) - new Date(t.assigned_at)) / 60000)) : null; }
@@ -281,29 +361,29 @@
   }
 
   function createTask(body) {
-    const pid = Number(body.project_id); const p = state.projects.find(x => x.id === pid); if (!p) throw err('Проект не найден');
+    const pid = Number(body.project_id); const p = state.projects.find(x => x.id === pid); if (!p) throw err('Проект не найден'); requireWrite(pid);
     const title = String(body.title || '').trim(); if (!title) throw err('Поле «Название задачи» обязательно');
     const statuses = state.statuses.filter(s => s.project_id === pid).sort((a, b) => a.position - b.position || a.id - b.id);
     if (!statuses.length) throw err('В проекте нет статусов');
     const s = body.status_id ? statuses.find(x => x.id === Number(body.status_id)) : statuses[0]; if (!s) throw err('Статус не принадлежит проекту');
     const ts = now(); const numNext = (p.next_task_number || (Math.max(0, ...state.tasks.filter(t => t.project_id === pid).map(t => t.number || 0)) + 1)); p.next_task_number = numNext + 1; p.updated_at = ts;
-    const id = nextLocalId(); const assignee = num(body.assignee_id); const done = s.category === 'done';
+    const id = nextLocalId(); const assignees = assigneesFrom(body) || []; const done = s.category === 'done';
     const task = {
       id, _clientId: 'local-task-' + uuid(), project_id: pid, number: numNext, key: `${p.key}-${numNext}`, title, description: String(body.description || ''),
-      status_id: s.id, priority: ['low', 'normal', 'high', 'critical'].includes(body.priority) ? body.priority : 'normal', assignee_id: assignee, reporter_id: state.me.id,
+      status_id: s.id, priority: ['low', 'normal', 'high', 'critical'].includes(body.priority) ? body.priority : 'normal', assignee_id: assignees[0] || null, assignee_ids: assignees, reporter_id: state.me.id, visibility: 'project', viewer_user_ids: [], viewer_group_ids: [],
       start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: body.actual_date || (done ? today() : null),
-      assigned_at: assignee ? ts : null, completed_at: done ? ts : null, estimate_minutes: Number(body.estimate_minutes) || 0, spent_minutes: Number(body.spent_minutes) || 0,
+      assigned_at: assignees.length ? ts : null, completed_at: done ? ts : null, estimate_minutes: Number(body.estimate_minutes) || 0, spent_minutes: Number(body.spent_minutes) || 0,
       tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: withDefaults(pid, cleanCustomForTask(pid, body.custom)),
       position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === s.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, created_at: ts, updated_at: ts,
       auto_elapsed_minutes: null,
     };
     refreshTaskAuto(task);
-    if (assignee && !state.project_members.some(m => m.project_id === pid && m.user_id === assignee)) { state.project_members.push({ project_id: pid, user_id: assignee, role: 'member' }); if (!state.department_members.some(m => m.department_id === p.department_id && m.user_id === assignee)) state.department_members.push({ department_id: p.department_id, user_id: assignee }); }
+    for (const assignee of assignees) if (!OB.projectMembers(pid).some(m => m.user_id === assignee) && !state.project_members.some(m => m.project_id === pid && m.user_id === assignee)) { state.project_members.push({ project_id: pid, user_id: assignee, role: 'member' }); if (!state.department_members.some(m => m.department_id === p.department_id && m.user_id === assignee)) state.department_members.push({ department_id: p.department_id, user_id: assignee }); }
     state.tasks.push(task); historyPush(id, 'created', null, task.key); save();
     return task;
   }
   function patchTask(id, b) {
-    const t = requireTask(id); const ts = now();
+    const t = requireTask(id); requireWrite(t.project_id); const ts = now();
     const set = (field, value) => { if (norm(t[field]) === norm(value)) return false; historyPush(id, field, t[field], value); t[field] = value; return true; };
     if (b.title !== undefined) { const v = String(b.title).trim(); if (!v) throw err('Название задачи не может быть пустым'); set('title', v); }
     if (b.description !== undefined) set('description', String(b.description || ''));
@@ -315,7 +395,12 @@
     }
     if (b.priority !== undefined) { if (!OB.PRIORITIES[b.priority]) throw err('Некорректный приоритет'); set('priority', b.priority); }
     if (b.type !== undefined) set('type', b.type);
-    if (b.assignee_id !== undefined) { const a = num(b.assignee_id); if (t.assignee_id !== a) { set('assignee_id', a); t.assigned_at = a ? ts : null; historyPush(id, 'assigned_at', null, t.assigned_at); } }
+    const old = t.assignee_ids, ids = assigneesFrom(b, old);
+    if (ids && !same(ids, old)) {
+      if (old.length <= 1 && ids.length <= 1) historyPush(id, 'assignee_id', t.assignee_id, ids[0]); else historyPush(id, 'assignee_ids', old, ids);
+      t.assignee_ids = ids; t.assignee_id = ids[0] || null;
+      if (!ids.some(x => old.includes(x))) { t.assigned_at = ids.length ? ts : null; historyPush(id, 'assigned_at', null, t.assigned_at); }
+    }
     for (const k of ['start_date', 'due_date', 'planned_date', 'actual_date']) if (b[k] !== undefined) set(k, b[k] || null);
     if (b.estimate_minutes !== undefined) set('estimate_minutes', Number(b.estimate_minutes) || 0);
     if (b.spent_minutes !== undefined) set('spent_minutes', Number(b.spent_minutes) || 0);
@@ -326,7 +411,7 @@
     refreshTaskAuto(t); t.updated_at = ts; save(); return { ok: true };
   }
   function deleteTask(id) {
-    const t = requireTask(id); if (t.reporter_id !== state.me.id) throw err('Удалить задачу может её автор, руководитель проекта или администратор', 403);
+    const t = requireTask(id); requireWrite(t.project_id); if (t.reporter_id !== state.me.id) throw err('Удалить задачу может её автор, руководитель проекта или администратор', 403);
     const idx = findIndex(state.tasks, id); const removed = state.tasks[idx];
     state.tasks.splice(idx, 1); state.comments = state.comments.filter(c => c.task_id !== t.id); state.history = state.history.filter(h => h.task_id !== t.id);
     trackDeletion('tasks', removed, db.base.taskUpdatedAt?.[removed.id]);
@@ -339,14 +424,14 @@
     state.notes.unshift(n); save(); return { id };
   }
   function patchNote(id, b) {
-    const n = state.notes.find(x => x.id === Number(id)); if (!n) throw err('Заметка не найдена', 404); const ts = now();
+    const n = state.notes.find(x => x.id === Number(id)); if (!n) throw err('Заметка не найдена', 404); if (n.shared_with_me) throw err('Это заметка другого пользователя: её можно только читать', 403); const ts = now();
     if (b.title !== undefined) { const v = String(b.title).trim(); if (!v) throw err('Заголовок заметки обязателен'); n.title = v; }
     for (const k of ['body', 'color', 'event_at']) if (b[k] !== undefined) n[k] = b[k];
     if (b.pinned !== undefined) n.pinned = !!b.pinned; if (b.task_id !== undefined) n.task_id = num(b.task_id);
     n.updated_at = ts; save(); return { ok: true };
   }
   function deleteNote(id) {
-    const idx = state.notes.findIndex(x => x.id === Number(id)); if (idx < 0) throw err('Заметка не найдена', 404); const n = state.notes[idx]; state.notes.splice(idx, 1);
+    const idx = state.notes.findIndex(x => x.id === Number(id)); if (idx < 0) throw err('Заметка не найдена', 404); const n = state.notes[idx]; if (n.shared_with_me) throw err('Это заметка другого пользователя: её можно только читать', 403); state.notes.splice(idx, 1);
     trackDeletion('notes', n, db.base.noteUpdatedAt?.[n.id]); save(); return { ok: true };
   }
   function createEvent(b) {
@@ -377,12 +462,16 @@
       if (path === '/api/tasks') result = createTask(body || {});
       else if (path === '/api/notes') result = createNote(body || {});
       else if (path === '/api/events') result = createEvent(body || {});
+      else if (path === '/api/feedback') result = createFeedback(body || {});
+      else if (/^\/api\/feedback\/-?\d+\/comments$/.test(path)) result = commentFeedback(Number(path.split('/')[3]), body || {});
       else if (path === '/api/dashboards') { const id = nextLocalId(); state.dashboards.push({ id, owner_id: state.me.id, name: String(body.name || 'Моя панель'), shared: false, widgets: clone(body.widgets || []), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else if (path === '/api/reports') { const id = nextLocalId(); state.reports.push({ id, owner_id: state.me.id, name: String(body.name || 'Отчёт'), shared: false, config: clone(body.config || {}), created_at: ts, updated_at: ts }); save(); result = { id }; }
-      else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, _clientId: 'local-comment-' + uuid(), task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
+      else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); requireWrite(t.project_id); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, _clientId: 'local-comment-' + uuid(), task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'PATCH') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => patchTask(Number(id), body || {}));
+      if (result === undefined) result = route(/^\/api\/projects\/(\d+)$/, id => patchProject(Number(id), body || {}));
+      if (result === undefined) result = route(/^\/api\/feedback\/(-?\d+)$/, id => { const f = state.feedback[localIndex(state.feedback, Number(id))]; for (const k of ['kind', 'priority', 'title', 'body']) if (body[k] !== undefined) f[k] = body[k]; save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => patchNote(Number(id), body || {}));
       if (result === undefined) result = route(/^\/api\/events\/(-?\d+)$/, id => patchEvent(Number(id), body || {}));
       if (result === undefined) result = route(/^\/api\/dashboards\/(-?\d+)$/, id => { const d = state.dashboards.find(x => x.id === Number(id)); if (!d) throw err('Панель не найдена', 404); if (body.name !== undefined) d.name = String(body.name); if (body.widgets !== undefined) d.widgets = clone(body.widgets); if (body.shared) throw err('Общие панели может публиковать только администратор', 403); d.updated_at = ts; save(); return { ok: true }; });
@@ -390,6 +479,8 @@
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'DELETE') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => deleteTask(Number(id)));
+      if (result === undefined) result = route(/^\/api\/feedback\/(-?\d+)$/, id => { const n = Number(id); state.feedback.splice(localIndex(state.feedback, n), 1); state.feedback_comments = state.feedback_comments.filter(c => c.feedback_id !== n); save(); return { ok: true }; });
+      if (result === undefined) result = route(/^\/api\/feedback-comments\/(-?\d+)$/, id => { state.feedback_comments.splice(localIndex(state.feedback_comments, Number(id)), 1); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); const [removed] = state.comments.splice(idx, 1); trackDeletion('comments', removed); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => deleteNote(Number(id)));
       if (result === undefined) result = route(/^\/api\/events\/(-?\d+)$/, id => deleteEvent(Number(id)));

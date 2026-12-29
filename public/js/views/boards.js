@@ -30,8 +30,8 @@
     const cardCustomFields = fields.filter(f => !f.builtin && (f.show_on_card || (board.card_fields || []).includes(f.key)));
     const taskPass = (t) => {
       if (t.archived) return false;
-      if (quick.assignee === 'none' && t.assignee_id) return false;
-      if (quick.assignee && quick.assignee !== 'none' && t.assignee_id !== Number(quick.assignee)) return false;
+      if (quick.assignee === 'none' && OB.assigneeIds(t).length) return false;
+      if (quick.assignee && quick.assignee !== 'none' && !OB.isAssignee(t, quick.assignee)) return false;
       if (quick.priority && t.priority !== quick.priority) return false;
       if (quick.search && !OB.taskSearchText(t).includes(quick.search.trim().toLowerCase())) return false;
       return true;
@@ -42,29 +42,30 @@
     const showTags = fields.some(f => f.builtin && f.key === 'tags' && f.show_on_card);
     const showAssignee = fields.some(f => f.builtin && f.key === 'assignee' && f.show_on_card);
 
+    const editable = OB.canEdit(pid);
     const cardHtml = (t) => {
-      const u = OB.user(t.assignee_id); const due = t.due_date; const overdue = OB.isOverdue(t);
-      return `<article class="board-card" draggable="true" data-card-id="${t.id}" data-status-id="${t.status_id}" tabindex="0">
-        <div class="key-row"><span class="task-key">${OB.esc(t.key)}</span><div class="row gap-4">${showPriority ? OB.priorityHTML(t.priority) : ''}<select class="select quick-move" data-quick-move="${t.id}" title="Переместить в статус" aria-label="Переместить задачу">${OB.statusOptions(pid, t.status_id)}</select></div></div>
+      const due = t.due_date; const overdue = OB.isOverdue(t);
+      return `<article class="board-card" draggable="${editable}" data-card-id="${t.id}" data-status-id="${t.status_id}" tabindex="0">
+        <div class="key-row"><span class="task-key">${OB.esc(t.key)}</span><div class="row gap-4">${showPriority ? OB.priorityHTML(t.priority) : ''}<select class="select quick-move" data-quick-move="${t.id}" title="Переместить в статус" aria-label="Переместить задачу" ${editable ? '' : 'disabled'}>${OB.statusOptions(pid, t.status_id)}</select></div></div>
         <div class="title">${OB.esc(t.title)}</div>
         ${showTags && (t.tags || []).length ? `<div class="tags">${t.tags.slice(0, 4).map(x => `<span class="tag">${OB.esc(x)}</span>`).join('')}</div>` : ''}
         ${cardCustomFields.length ? `<div class="custom-line">${cardCustomFields.map(f => { const v = OB.fieldValue(t, f); if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) || v === false) return ''; return `<span><b>${OB.esc(f.label)}:</b> ${OB.displayFieldValue(t, f)}</span>`; }).join('')}</div>` : ''}
-        <div class="card-meta">${showAssignee && u ? OB.avatar(u, 'sm') : ''}${showDue && due ? `<span class="due ${overdue ? 'overdue' : ''}">${OB.icon('calendar', 12)} ${OB.fmtDate(due, { short: true })}</span>` : ''}${!showDue && u ? `<span class="due">${OB.esc(u.display_name)}</span>` : ''}${t.estimate_minutes ? `<span class="due" style="margin-left:${due ? '0' : 'auto'}">${OB.icon('clock', 11)} ${OB.fmtMinutes(t.estimate_minutes)}</span>` : ''}</div>
+        <div class="card-meta">${showAssignee ? OB.assigneesHTML(t) : ''}${showDue && due ? `<span class="due ${overdue ? 'overdue' : ''}">${OB.icon('calendar', 12)} ${OB.fmtDate(due, { short: true })}</span>` : ''}${!showDue && OB.assigneeNames(t) ? `<span class="due">${OB.esc(OB.assigneeNames(t))}</span>` : ''}${t.estimate_minutes ? `<span class="due" style="margin-left:${due ? '0' : 'auto'}">${OB.icon('clock', 11)} ${OB.fmtMinutes(t.estimate_minutes)}</span>` : ''}</div>
       </article>`;
     };
     const columnHtml = (s, list) => {
       const count = list.length; const over = s.wip_limit && count > s.wip_limit;
       return `<section class="board-col" data-drop-status="${s.id}">
         <div class="board-col-head"><span class="dot" style="background:${OB.esc(s.color)}"></span><span class="nm">${OB.esc(s.name)}</span><span class="count">${count}</span>${s.wip_limit ? `<span class="wip ${over ? 'over' : ''}" title="WIP-лимит">WIP ${count}/${s.wip_limit}</span>` : ''}</div>
-        <div class="board-cards">${list.map(cardHtml).join('') || `<div class="muted small" style="text-align:center;padding:17px 6px;border:1px dashed #cfd6e3;border-radius:9px">Перетащите задачу сюда</div>`}</div>
-        <button class="board-add" data-add-to-status="${s.id}">${OB.icon('plus', 13)} Добавить задачу</button>
+        <div class="board-cards">${list.map(cardHtml).join('') || `<div class="muted small" style="text-align:center;padding:17px 6px;border:1px dashed #cfd6e3;border-radius:9px">${editable ? 'Перетащите задачу сюда' : 'Задач нет'}</div>`}</div>
+        ${editable ? `<button class="board-add" data-add-to-status="${s.id}">${OB.icon('plus', 13)} Добавить задачу</button>` : ''}
       </section>`;
     };
 
     let lanes;
     if (board.swimlane === 'assignee') {
       const people = [{ id: null, label: 'Без исполнителя', color: '#94a3b8' }, ...OB.projectMembers(pid).filter(m => m.role !== 'owner').map(m => ({ id: m.user_id, label: m.user.display_name, color: m.user.color }))];
-      lanes = people.map(person => ({ key: person.id == null ? 'none' : person.id, label: person.label, color: person.color, tasks: visibleTasks.filter(t => (person.id == null ? !t.assignee_id : t.assignee_id === person.id)) })).filter(l => l.tasks.length || l.key === 'none');
+      lanes = people.map(person => ({ key: person.id == null ? 'none' : person.id, label: person.label, color: person.color, tasks: visibleTasks.filter(t => (person.id == null ? !OB.assigneeIds(t).length : OB.isAssignee(t, person.id))) })).filter(l => l.tasks.length || l.key === 'none');
       lanes = lanes.filter(l => l.tasks.length);
     } else if (board.swimlane === 'priority') {
       lanes = Object.entries(OB.PRIORITIES).map(([k, m]) => ({ key: k, label: m.label, color: m.color, tasks: visibleTasks.filter(t => t.priority === k) })).filter(l => l.tasks.length);
@@ -75,7 +76,7 @@
     const boardIndex = boards.findIndex(b => b.id === board.id);
     root.innerHTML = `
       <div class="page-head"><div><h1>Agile-доска</h1><div class="desc">Канбан проекта «${OB.esc(project.name)}». Перетаскивайте карточки между колонками, чтобы менять статус. На телефоне используйте выпадающий список на карточке.</div></div>
-        <div class="page-actions"><button class="btn" data-action="board-edit">${OB.icon('settings', 15)} Настройки доски</button>${OB.canManage(pid) ? `<button class="btn btn-primary" data-action="new-board">${OB.icon('plus', 16)} Новая доска</button>` : ''}</div></div>
+        <div class="page-actions">${OB.canManage(pid) ? `<button class="btn" data-action="board-edit">${OB.icon('settings', 15)} Настройки доски</button><button class="btn btn-primary" data-action="new-board">${OB.icon('plus', 16)} Новая доска</button>` : ''}</div></div>
       <div class="board-top">
         <select class="select" data-role="board-select" style="min-width:210px">${OB.optionsHTML(boards.map(b => ({ value: b.id, label: b.name })), board.id)}</select>
         <select class="select" data-role="board-project" style="min-width:210px">${OB.projectOptions(pid)}</select>
@@ -99,16 +100,13 @@
     });
     root.querySelector('[data-action="clear-board-filters"]')?.addEventListener('click', () => { Object.assign(quick, { assignee: '', priority: '', search: '' }); render(root, { query: { project: String(pid) } }); });
     root.querySelectorAll('[data-add-to-status]').forEach(b => b.onclick = () => OB.openTask(null, { projectId: pid, statusId: Number(b.dataset.addToStatus), onChanged: () => OB.rerender() }));
-    root.querySelector('[data-action="board-edit"]').onclick = () => openBoardEditor(pid, board, root);
+    root.querySelector('[data-action="board-edit"]')?.addEventListener('click', () => openBoardEditor(pid, board, root));
     root.querySelector('[data-action="new-board"]')?.addEventListener('click', () => openBoardEditor(pid, null, root));
     root.querySelectorAll('[data-card-id]').forEach(card => {
       card.addEventListener('click', (e) => { if (e.target.closest('select, button')) return; OB.openTask(Number(card.dataset.cardId), { onChanged: () => OB.rerender() }); });
       card.addEventListener('keydown', (e) => { if (e.key === 'Enter') OB.openTask(Number(card.dataset.cardId), { onChanged: () => OB.rerender() }); });
       card.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', card.dataset.cardId); e.dataTransfer.effectAllowed = 'move'; card.classList.add('dragging'); });
       card.addEventListener('dragend', () => card.classList.remove('dragging'));
-      if (!OB.canManage(pid)) {
-        // Any project member may move tasks between columns on a board.
-      }
     });
     root.querySelectorAll('[data-quick-move]').forEach(sel => sel.onchange = async (e) => {
       e.stopPropagation(); const id = Number(sel.dataset.quickMove); const target = Number(sel.value);

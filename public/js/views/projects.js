@@ -1,11 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita;
-  const COLORS = ['#6366f1', '#2563eb', '#0891b2', '#0d9488', '#16a34a', '#d97706', '#ea580c', '#dc2626', '#db2777', '#9333ea', '#475569'];
-
-  function colorPicker(name, value) {
-    return `<div class="row gap-8"><input type="color" name="${name}" value="${OB.esc(value || '#6366f1')}" style="width:42px;height:36px;padding:2px;border:1px solid var(--line-2);border-radius:9px;background:#fff"><span class="muted small">Кликните, чтобы выбрать цвет</span></div>`;
-  }
+  let pageTab = 'projects';
   function projectCounts(pid) {
     const tasks = OB.state.tasks.filter(t => t.project_id === pid && !t.archived);
     const done = tasks.filter(OB.isDone).length;
@@ -15,9 +11,9 @@
     const c = projectCounts(p.id); const members = OB.projectMembers(p.id).length;
     const dept = OB.dept(p.department_id);
     return `<article class="card card-hover project-card ${p.archived ? 'archived' : ''}" style="--project-color:${OB.esc(p.color || '#5b5bd6')}" data-project-id="${p.id}">
-      <div class="top"><div class="project-icon" style="background:${OB.esc(p.color || '#5b5bd6')}">${OB.esc(p.key.slice(0, 4))}</div>
+      <div class="top">${OB.projectIcon(p)}
         <div class="grow"><h3>${OB.esc(p.name)}</h3><div class="dept">${OB.esc(dept ? dept.name : 'Без отдела')}${p.archived ? ' · в архиве' : ''}</div></div>
-        ${OB.canManage(p.id) ? `<button class="icon-btn" data-project-settings="${p.id}" title="Настройки проекта" aria-label="Настройки проекта">${OB.icon('settings', 17)}</button>` : ''}
+        ${OB.canEditProject(p.id) ? `<button class="icon-btn" data-project-settings="${p.id}" title="Настройки проекта" aria-label="Настройки проекта">${OB.icon('settings', 17)}</button>` : ''}
       </div>
       <div class="desc">${OB.esc(p.description || 'Описание проекта пока не заполнено.')}</div>
       <div class="progress-row"><div class="progress"><span style="width:${c.pct}%"></span></div><span class="strong">${c.pct}%</span><span>${c.done} из ${c.total}</span></div>
@@ -26,9 +22,20 @@
     </article>`;
   }
 
+  function departmentsHTML(departments, admin) {
+    if (!departments.length) return OB.emptyState('layers', 'Отделов пока нет', admin ? 'Создайте первый отдел — проекты создаются внутри отделов.' : 'Отделы создаёт администратор.');
+    return `<div class="projects-grid">${departments.map(d => {
+      const people = OB.state.department_members.filter(m => m.department_id === d.id).map(m => OB.user(m.user_id)).filter(Boolean), list = OB.state.projects.filter(p => p.department_id === d.id);
+      return `<article class="card project-card" data-dept-card="${d.id}" style="--project-color:${OB.esc(d.color)};cursor:default"><div class="top"><div class="grow"><h3>${OB.esc(d.name)}</h3><div class="dept">${list.length} ${OB.plural(list.length, 'проект', 'проекта', 'проектов')} · ${people.length} ${OB.plural(people.length, 'сотрудник', 'сотрудника', 'сотрудников')}</div></div>${admin ? `<button class="btn btn-sm" data-edit-dept="${d.id}">${OB.icon('edit', 14)} Изменить</button>` : ''}</div>
+        <div class="desc">${OB.esc(d.description || 'Описание не заполнено.')}</div>
+        ${list.length ? `<div class="chips-row">${list.map(p => `<button class="btn btn-sm" data-dept-project="${p.id}">${OB.esc(p.name)}${p.archived ? ' · архив' : ''}</button>`).join('')}</div>` : ''}
+        <div class="foot"><div class="avatar-stack">${people.slice(0, 8).map(u => OB.avatar(u, 'sm')).join('')}</div>${people.length > 8 ? `<span class="muted small">+${people.length - 8}</span>` : ''}</div></article>`;
+    }).join('')}</div>`;
+  }
+
   function render(root, ctx = {}) {
     const me = OB.me(); const admin = OB.isAdmin();
-    const isManager = me.role === 'manager';
+    const canCreate = OB.mode !== 'offline' && !!me.can_create_projects;
     const departments = admin ? OB.state.departments : OB.state.departments.filter(d => OB.state.department_members.some(m => m.department_id === d.id && m.user_id === me.id) || OB.state.projects.some(p => p.department_id === d.id));
     const projects = OB.state.projects;
     const archived = projects.filter(p => p.archived);
@@ -38,13 +45,16 @@
     if (orphan.length) byDept.push({ dept: null, list: orphan });
     root.innerHTML = `
       <div class="page-head"><div><h1>Проекты и отделы</h1><div class="desc">Структура работы: отдел → проект → задача. Настройте поля, статусы и команду каждого проекта под свои процессы.</div></div>
-        <div class="page-actions">${admin ? `<button class="btn" data-action="new-dept">${OB.icon('layers', 15)} Новый отдел</button>` : ''}${admin || isManager ? `<button class="btn btn-primary" data-action="new-project">${OB.icon('plus', 16)} Новый проект</button>` : ''}</div></div>
+        <div class="page-actions">${admin ? `<button class="btn" data-action="new-dept">${OB.icon('layers', 15)} Новый отдел</button>` : ''}${canCreate ? `<button class="btn btn-primary" data-action="new-project">${OB.icon('plus', 16)} Новый проект</button>` : ''}</div></div>
+      <div class="admin-tabs"><button class="admin-tab ${pageTab === 'projects' ? 'active' : ''}" data-page-tab="projects">${OB.icon('folder', 15)} Проекты <span class="pill-count">${active.length}</span></button><button class="admin-tab ${pageTab === 'departments' ? 'active' : ''}" data-page-tab="departments">${OB.icon('layers', 15)} Отделы <span class="pill-count">${departments.length}</span></button></div>
+      ${pageTab === 'departments' ? departmentsHTML(departments, admin) : `
       ${active.length ? `<div class="project-stats"><div class="stat-tile"><div class="lbl">Активных проектов</div><div class="val">${active.length}</div></div><div class="stat-tile"><div class="lbl">Задач в работе</div><div class="val">${active.reduce((s, p) => s + projectCounts(p.id).active, 0)}</div></div><div class="stat-tile"><div class="lbl">Выполнено задач</div><div class="val">${active.reduce((s, p) => s + projectCounts(p.id).done, 0)}</div></div><div class="stat-tile"><div class="lbl">Отделов</div><div class="val">${departments.length}</div></div></div>` : ''}
       ${active.length ? byDept.map(g => `<section class="dept-section">
         <div class="dept-heading"><span class="swatch" style="background:${OB.esc(g.dept ? g.dept.color : '#94a3b8')}"></span><h2>${OB.esc(g.dept ? g.dept.name : 'Без отдела')}</h2><span class="count">${g.list.length}</span>${g.dept && admin ? `<button class="icon-btn" data-edit-dept="${g.dept.id}" title="Изменить отдел" aria-label="Изменить отдел" style="margin-left:auto">${OB.icon('edit', 15)}</button>` : ''}</div>
         <div class="projects-grid">${g.list.map(progressProject).join('')}</div></section>`).join('')
-        : OB.emptyState('folder', 'Пока нет ни одного проекта', (admin || isManager) ? 'Создайте отдел и первый проект, добавьте участников — и команда сможет работать с задачами.' : 'Обратитесь к администратору или руководителю, чтобы вас добавили в проект.', (admin || isManager) ? `<button class="btn btn-primary mt-8" data-action="new-project">${OB.icon('plus', 15)} Создать проект</button>` : '')}
-      ${archived.length ? `<section class="dept-section"><div class="dept-heading"><span class="swatch" style="background:#94a3b8"></span><h2>Архив</h2><span class="count">${archived.length}</span></div><div class="projects-grid">${archived.map(progressProject).join('')}</div></section>` : ''}`;
+        : OB.emptyState('folder', 'Пока нет ни одного проекта', canCreate ? 'Создайте отдел и первый проект, добавьте участников — и команда сможет работать с задачами.' : 'Обратитесь к администратору или руководителю, чтобы вас добавили в проект.', canCreate ? `<button class="btn btn-primary mt-8" data-action="new-project">${OB.icon('plus', 15)} Создать проект</button>` : '')}
+      ${archived.length ? `<section class="dept-section"><div class="dept-heading"><span class="swatch" style="background:#94a3b8"></span><h2>Архив</h2><span class="count">${archived.length}</span></div><div class="projects-grid">${archived.map(progressProject).join('')}</div></section>` : ''}`}`;
+    root.querySelectorAll('[data-page-tab]').forEach(b => b.onclick = () => { pageTab = b.dataset.pageTab; render(root); });
 
     root.querySelectorAll('[data-project-id]').forEach(card => {
       card.onclick = (e) => { if (e.target.closest('[data-project-settings]')) return; openProject(Number(card.dataset.projectId)); };
@@ -52,6 +62,7 @@
     root.querySelectorAll('[data-project-settings]').forEach(btn => btn.onclick = (e) => { e.stopPropagation(); openProjectSettings(Number(btn.dataset.projectSettings)); });
     root.querySelector('[data-action="new-project"]')?.addEventListener('click', () => openProjectCreator(root));
     root.querySelector('[data-action="new-dept"]')?.addEventListener('click', () => openDepartmentEditor(root, null));
+    root.querySelectorAll('[data-dept-project]').forEach(b => b.onclick = () => openProject(Number(b.dataset.deptProject)));
     root.querySelectorAll('[data-edit-dept]').forEach(btn => btn.onclick = () => openDepartmentEditor(root, Number(btn.dataset.editDept)));
     if (ctx.query && ctx.query.settings) {
       const id = Number(ctx.query.settings);
@@ -66,12 +77,15 @@
     const c = projectCounts(p.id); const dept = OB.dept(p.department_id); const lead = OB.user(p.lead_id); const members = OB.projectMembers(p.id);
     const ref = OB.openModal({
       title: p.name, sub: `${p.key} · ${dept ? dept.name : 'Без отдела'}`, size: 'lg',
-      body: `<div class="row top gap-16 mb-16"><div class="project-icon" style="background:${OB.esc(p.color || '#5b5bd6')};width:52px;height:52px;border-radius:15px;font-size:15px">${OB.esc(p.key.slice(0, 4))}</div><div class="grow"><div style="font-size:13px;line-height:1.6;white-space:pre-wrap">${OB.esc(p.description || 'Описание проекта пока не заполнено.')}</div></div></div>
+      body: `<div class="row top gap-16 mb-16">${OB.projectIcon(p, 'width:52px;height:52px;border-radius:15px;font-size:15px')}<div class="grow"><div style="font-size:13px;line-height:1.6;white-space:pre-wrap">${OB.esc(p.description || 'Описание проекта пока не заполнено.')}</div></div></div>
         <div class="project-stats"><div class="stat-tile"><div class="lbl">Всего задач</div><div class="val">${c.total}</div></div><div class="stat-tile"><div class="lbl">В работе</div><div class="val">${c.active}</div></div><div class="stat-tile"><div class="lbl">Выполнено</div><div class="val">${c.done}</div></div><div class="stat-tile"><div class="lbl">Готовность</div><div class="val">${c.pct}%</div></div></div>
         <div class="row wrap gap-16" style="font-size:12.5px;color:var(--muted)">${lead ? `<span class="row gap-6">${OB.avatar(lead, 'sm')} Руководитель: <b style="color:var(--ink-2)">${OB.esc(lead.display_name)}</b></span>` : ''}${p.start_date || p.end_date ? `<span>${OB.icon('calendar', 14)} ${p.start_date ? OB.fmtDate(p.start_date, { year: true }) : '…'} — ${p.end_date ? OB.fmtDate(p.end_date, { year: true }) : '…'}</span>` : ''}<span>${OB.icon('users', 14)} ${members.length} ${OB.plural(members.length, 'участник', 'участника', 'участников')}</span></div>
-        <div class="divider"></div><div class="row between"><div class="chips-row">${members.slice(0, 8).map(m => OB.avatar(m.user, 'sm')).join('')}${members.length > 8 ? `<span class="muted small">+${members.length - 8}</span>` : ''}</div><span class="badge ${p.archived ? 'badge-neutral' : 'badge-success'}">${p.archived ? 'В архиве' : 'Активен'}</span></div>`,
-      footer: `${OB.canManage(p.id) ? `<button class="btn left" data-open-settings>${OB.icon('settings', 15)} Настройки проекта</button>` : ''}<button class="btn" data-open-tasks>${OB.icon('list', 15)} Задачи</button><button class="btn btn-primary" data-open-board>${OB.icon('board', 15)} Открыть доску</button>`,
+        <div class="divider"></div><div class="row between"><div class="chips-row">${members.slice(0, 8).map(m => OB.avatar(m.user, 'sm')).join('')}${members.length > 8 ? `<span class="muted small">+${members.length - 8}</span>` : ''}</div><span class="badge ${p.archived ? 'badge-neutral' : 'badge-success'}">${p.archived ? 'В архиве' : 'Активен'}</span></div>
+        <div class="divider"></div><div class="section-title mb-8">Файлы проекта</div><div data-project-files>${OB.filesHTML({ project_id: p.id })}</div>`,
+      footer: `${OB.canEditProject(p.id) ? `<button class="btn left" data-open-settings>${OB.icon('settings', 15)} Настройки проекта</button>` : ''}<button class="btn" data-open-tasks>${OB.icon('list', 15)} Задачи</button><button class="btn btn-primary" data-open-board>${OB.icon('board', 15)} Открыть доску</button>`,
       onMount(el, close) {
+        const files = () => { const box = el.querySelector('[data-project-files]'); if (!box) return; box.innerHTML = OB.filesHTML({ project_id: p.id }); OB.bindFiles(box, { project_id: p.id }, files); };
+        files();
         el.querySelector('[data-open-board]').onclick = () => { close(); location.hash = '#/boards?project=' + p.id; };
         el.querySelector('[data-open-tasks]').onclick = () => { close(); const tf = OB.views.tasks && OB.views.tasks.filters; if (tf) { Object.assign(tf, { project: String(p.id), view: 'all', status: '' }); } location.hash = '#/tasks'; if (tf) setTimeout(() => OB.rerender && OB.rerender(), 0); };
         el.querySelector('[data-open-settings]')?.addEventListener('click', () => { close(); openProjectSettings(p.id); });
@@ -81,6 +95,9 @@
   }
   OB.openProject = openProject;
 
+  /** Читатели не могут руководить проектом. */
+  function leadOptions(selected) { return OB.optionsHTML(OB.activeUsers().filter(u => u.role !== 'reader' || u.id === selected).map(u => ({ value: u.id, label: u.display_name })), selected, 'Не назначен'); }
+
   function openProjectCreator(root) {
     const me = OB.me(); const admin = OB.isAdmin();
     const depts = OB.state.departments.filter(d => admin || OB.state.department_members.some(m => m.department_id === d.id && m.user_id === me.id));
@@ -89,19 +106,20 @@
       title: 'Новый проект', sub: 'Проект создаётся внутри отдела и получает стандартные статусы и поля', size: 'lg',
       body: `<form data-form="project-create"><div class="form-grid">
         <div class="field"><label>Отдел <span class="req">*</span></label><select class="select" name="department_id">${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), depts[0].id)}</select></div>
-        <div class="field"><label>Код проекта <span class="req">*</span></label><input class="input" name="key" placeholder="Например, DEV" maxlength="12" pattern="[A-Za-z][A-Za-z0-9]+" required style="text-transform:uppercase"><span class="hint">Латинские буквы и цифры. Используется в ключах задач: DEV-1.</span></div>
+        <div class="field"><label>Код проекта <span class="req">*</span></label><input class="input" name="key" placeholder="Например, ОТДЕЛ-1" maxlength="12" required style="text-transform:uppercase"><span class="hint">До 12 любых символов. Используется в ключах задач: ОТДЕЛ-1-15.</span></div>
         <div class="field span-2"><label>Название <span class="req">*</span></label><input class="input" name="name" placeholder="Название проекта" maxlength="160" required></div>
         <div class="field span-2"><label>Описание</label><textarea class="textarea" name="description" rows="2" placeholder="Цели, границы, основные результаты…"></textarea></div>
-        <div class="field"><label>Руководитель</label><select class="select" name="lead_id">${OB.userOptions(me.id)}</select></div>
-        <div class="field"><label>Цвет проекта</label>${colorPicker('color', '#6366f1')}</div>
+        <div class="field"><label>Руководитель</label><select class="select" name="lead_id">${leadOptions(me.id)}</select></div>
+        <div class="field"><label>Цвет проекта</label>${OB.paletteHTML('color', '#6366f1')}</div>
+        <div class="field span-2"><label>Значок</label>${OB.avatarFieldHTML('')}</div>
         <div class="field"><label>Дата начала</label><input type="date" class="input" name="start_date"></div><div class="field"><label>Дата окончания</label><input type="date" class="input" name="end_date"></div>
         </div><div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)"><button type="button" class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" type="submit">${OB.icon('plus', 15)} Создать проект</button></div></form>`,
       onMount(el, close) {
         const form = el.querySelector('form');
-        form.querySelector('[name="key"]').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+        OB.bindAvatarField(form);
         form.onsubmit = async (e) => {
           e.preventDefault(); const fd = new FormData(form);
-          const body = { department_id: Number(fd.get('department_id')), key: String(fd.get('key') || '').toUpperCase(), name: String(fd.get('name') || '').trim(), description: String(fd.get('description') || ''), lead_id: Number(fd.get('lead_id')) || null, color: fd.get('color'), start_date: fd.get('start_date') || null, end_date: fd.get('end_date') || null };
+          const body = { department_id: Number(fd.get('department_id')), key: String(fd.get('key') || '').toUpperCase(), name: String(fd.get('name') || '').trim(), description: String(fd.get('description') || ''), lead_id: Number(fd.get('lead_id')) || null, color: fd.get('color'), avatar: OB.readAvatar(form), start_date: fd.get('start_date') || null, end_date: fd.get('end_date') || null };
           try { const r = await OB.api('POST', '/api/projects', body); await OB.refresh(); close(); OB.success('Проект создан'); render(root); openProjectSettings(r.id); }
           catch (err) { OB.error(err); }
         };
@@ -118,13 +136,13 @@
       title: d ? 'Изменить отдел' : 'Новый отдел', size: 'lg', sub: 'Отдел объединяет проекты и сотрудников',
       body: `<div class="form-grid"><div class="field span-2"><label>Название отдела <span class="req">*</span></label><input class="input" data-role="dept-name" value="${OB.esc(d ? d.name : '')}" placeholder="Например, Отдел разработки" maxlength="120"></div>
         <div class="field span-2"><label>Описание</label><textarea class="textarea" data-role="dept-desc" rows="2" placeholder="Чем занимается отдел">${OB.esc(d ? d.description : '')}</textarea></div>
-        <div class="field span-2"><label>Цвет</label>${colorPicker('dept-color', d ? d.color : '#6366f1')}</div>
+        <div class="field span-2"><label>Цвет</label>${OB.paletteHTML('dept-color', d ? d.color : '#6366f1')}</div>
         <div class="field span-2"><label>Сотрудники отдела</label><div class="stack gap-8" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:11px;padding:11px">${OB.state.users.filter(u => u.active).map(u => `<label class="checkbox"><input type="checkbox" data-dept-member value="${u.id}" ${memberIds.includes(u.id) ? 'checked' : ''}>${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)} <span class="muted small">@${OB.esc(u.username)}</span></span></label>`).join('')}</div></div></div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)">${d ? `<button class="btn btn-danger-soft left" data-role="delete-dept">${OB.icon('trash', 14)} Удалить отдел</button>` : ''}<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-role="save-dept">${OB.icon('save', 15)} Сохранить</button></div>`,
       onMount(el, close) {
         el.querySelector('[data-role="save-dept"]').onclick = async () => {
           const name = el.querySelector('[data-role="dept-name"]').value.trim(); if (!name) { OB.toast('Укажите название отдела', 'error'); return; }
-          const body = { name, description: el.querySelector('[data-role="dept-desc"]').value, color: el.querySelector('[name="dept-color"]').value };
+          const body = { name, description: el.querySelector('[data-role="dept-desc"]').value, color: OB.readPalette(el, 'dept-color') };
           const desired = Array.from(el.querySelectorAll('[data-dept-member]:checked')).map(i => Number(i.value));
           try {
             let id = d ? d.id : (await OB.api('POST', '/api/departments', body)).id;
@@ -153,7 +171,7 @@
 
   function openProjectSettings(projectId) {
     const p = OB.project(projectId); if (!p) { OB.toast('Проект не найден', 'error'); return; }
-    if (!OB.canManage(projectId)) { OB.toast('Недостаточно прав для настройки проекта', 'error'); return; }
+    if (!OB.canEditProject(projectId)) { OB.toast('Недостаточно прав для настройки проекта', 'error'); return; }
     let tab = 'main';
     const ref = OB.openModal({
       drawer: true, raw: true, title: 'Настройки проекта', onClose: () => { OB.rerender && OB.rerender(); },
@@ -163,8 +181,8 @@
 
     function draw() {
       const p = OB.project(projectId); if (!p) { ref.close(); return; }
-      const tabs = [['main', 'Основное', 'settings'], ['fields', 'Поля задачи', 'sliders'], ['statuses', 'Статусы', 'layers'], ['members', 'Участники', 'users']];
-      ref.dialog.innerHTML = `<div class="drawer-head"><div style="min-width:0"><div class="keys"><span class="project-icon" style="width:34px;height:34px;border-radius:10px;font-size:11px;background:${OB.esc(p.color)}">${OB.esc(p.key.slice(0, 4))}</span><div><div class="modal-head h2" style="font-size:18px;font-weight:700">${OB.esc(p.name)}</div><div class="muted small">${OB.esc(p.key)} · настройки проекта</div></div></div></div><button class="icon-btn" data-close-settings aria-label="Закрыть">${OB.icon('x', 20)}</button></div>
+      const tabs = [['main', 'Основное', 'settings'], ['fields', 'Поля задачи', 'sliders'], ['statuses', 'Статусы', 'layers'], ['members', 'Участники и доступ', 'users']].filter(t => t[0] === 'main' || OB.mode !== 'offline');
+      ref.dialog.innerHTML = `<div class="drawer-head"><div class="grow" style="min-width:0"><div class="keys">${OB.projectIcon(p, 'width:34px;height:34px;border-radius:10px;font-size:11px')}<div><div class="modal-head h2" style="font-size:18px;font-weight:700">${OB.esc(p.name)}</div><div class="muted small">${OB.esc(p.key)} · настройки проекта</div></div></div></div><button class="icon-btn" data-close-settings aria-label="Закрыть">${OB.icon('x', 20)}</button></div>
         <div class="drawer-tabs">${tabs.map(([id, label, ic]) => `<button class="drawer-tab ${tab === id ? 'active' : ''}" data-settings-tab="${id}">${OB.icon(ic, 15)} ${label}</button>`).join('')}</div>
         <div class="drawer-body" data-role="settings-body">${tabBody(p, tab)}</div>`;
       ref.dialog.querySelector('[data-close-settings]').onclick = () => ref.close();
@@ -181,13 +199,15 @@
           <div class="field"><label>Код проекта</label><input class="input" value="${OB.esc(p.key)}" disabled><span class="hint">Код неизменяем: на него ссылаются ключи задач.</span></div>
           <div class="field span-2"><label>Описание</label><textarea class="textarea" data-f="description" rows="4">${OB.esc(p.description || '')}</textarea></div>
           <div class="field"><label>Отдел</label><select class="select" data-f="department_id" ${admin ? '' : 'disabled'}>${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), p.department_id)}</select></div>
-          <div class="field"><label>Руководитель проекта</label><select class="select" data-f="lead_id">${OB.userOptions(p.lead_id, 'Не назначен')}</select></div>
+          <div class="field"><label>Руководитель проекта</label><select class="select" data-f="lead_id">${leadOptions(p.lead_id)}</select></div>
           <div class="field"><label>Дата начала</label><input type="date" class="input" data-f="start_date" value="${OB.esc(p.start_date || '')}"></div>
           <div class="field"><label>Дата окончания</label><input type="date" class="input" data-f="end_date" value="${OB.esc(p.end_date || '')}"></div>
-          <div class="field"><label>Цвет проекта</label><input type="color" data-f="color" value="${OB.esc(p.color || '#6366f1')}" style="width:52px;height:38px;padding:2px;border:1px solid var(--line-2);border-radius:9px;background:#fff"></div>
+          <div class="field"><label>Цвет проекта</label>${OB.paletteHTML('project-color', p.color)}</div>
+          <div class="field"><label>Значок</label>${OB.avatarFieldHTML(p.avatar)}</div>
           <div class="field"><label>Состояние</label><label class="checkbox"><input type="checkbox" data-f="archived" ${p.archived ? 'checked' : ''}><span>В архиве (скрыт из активных)</span></label></div>
           <div class="span-2"><div class="divider"></div><div class="row"><button class="btn btn-primary" data-main-save>${OB.icon('save', 15)} Сохранить изменения</button>${p.archived ? `<button class="btn" data-archive-toggle="0">${OB.icon('archive', 15)} Вернуть из архива</button>` : ''}</div></div>
-          ${OB.isAdmin() || p.lead_id === OB.me().id ? `<div class="span-2"><div class="divider"></div><div class="row between"><div><div class="strong" style="font-size:12.5px">Удаление проекта</div><div class="muted small">Будут удалены все задачи, доски, поля и отчёты проекта.</div></div><button class="btn btn-danger-soft btn-sm" data-delete-project>${OB.icon('trash', 14)} Удалить проект</button></div></div>` : ''}
+          ${OB.mode === 'offline' ? `<div class="span-2 muted small">Поля задачи, статусы и участники настраиваются на компьютере. Изменения с этого экрана попадут туда при обмене по USB.</div>` : ''}
+          ${OB.mode !== 'offline' && (OB.isAdmin() || p.lead_id === OB.me().id) ? `<div class="span-2"><div class="divider"></div><div class="row between"><div><div class="strong" style="font-size:12.5px">Удаление проекта</div><div class="muted small">Будут удалены все задачи, доски, поля и отчёты проекта.</div></div><button class="btn btn-danger-soft btn-sm" data-delete-project>${OB.icon('trash', 14)} Удалить проект</button></div></div>` : ''}
         </div>`;
       }
       if (tab === 'fields') {
@@ -213,10 +233,13 @@
           ${statuses.map(s => { const count = OB.state.tasks.filter(t => t.status_id === s.id).length; return `<div class="status-config-row"><input type="color" value="${OB.esc(s.color)}" data-status-color="${s.id}" style="width:30px;height:30px;border:0;background:none;padding:0" title="Цвет статуса"><div class="grow"><div class="strong" style="font-size:12.5px">${OB.esc(s.name)}</div><div class="muted small">${OB.CATEGORIES[s.category]?.label || s.category} · ${count} ${OB.plural(count, 'задача', 'задачи', 'задач')}${s.wip_limit ? ` · WIP ${s.wip_limit}` : ''}</div></div><button class="icon-btn" data-status-up="${s.id}" title="Выше">${OB.icon('chevronUp', 15)}</button><button class="icon-btn" data-status-down="${s.id}" title="Ниже">${OB.icon('chevronDown', 15)}</button><button class="btn btn-sm" data-status-edit="${s.id}">${OB.icon('edit', 14)} Изменить</button><button class="icon-btn" data-status-delete="${s.id}" title="Удалить статус" style="color:var(--danger)">${OB.icon('trash', 15)}</button></div>`; }).join('')}
           <div class="alert alert-warn mt-16">${OB.icon('alert', 17)}<div>Удалить статус можно только без задач. WIP-лимит подсвечивает перегрузку колонки на доске. Статус «Готово» (или любой с категорией «Готово») автоматически заполняет фактическую дату и время завершения.</div></div>`;
       }
-      const members = OB.projectMembers(p.id); const nonMembers = OB.activeUsers().filter(u => !members.some(m => m.user_id === u.id));
-      return `<div class="row between mb-12"><div><div class="section-title">Команда проекта</div><div class="muted small mt-4">Участники видят проект, его задачи и доски. Руководитель может настраивать проект и управлять задачами.</div></div></div>
-        <div class="card card-pad" style="padding:14px 16px">${members.map(m => `<div class="member-row">${OB.avatar(m.user)}<div class="grow"><div class="strong" style="font-size:12.5px">${OB.esc(m.user.display_name)} ${m.user.id === p.lead_id ? '<span class="badge badge-primary">Руководитель</span>' : ''}</div><div class="muted small">@${OB.esc(m.user.username)} · ${OB.roleLabel(m.user.role)}</div></div><select class="select input-sm" style="width:auto" data-member-role="${m.user_id}" ${m.user.id === p.lead_id ? 'disabled' : ''}>${OB.optionsHTML([{ value: 'member', label: 'Участник' }, { value: 'manager', label: 'Руководитель проекта' }], m.role)}</select><button class="icon-btn" data-member-remove="${m.user_id}" ${m.user.id === p.lead_id ? 'disabled' : ''} title="Исключить из проекта" style="color:var(--danger)">${OB.icon('x', 16)}</button></div>`).join('')}</div>
-        <div class="card card-pad mt-16" style="padding:15px 16px"><div class="strong mb-8" style="font-size:12.5px">Добавить участника</div><div class="row wrap"><select class="select" data-add-member-select style="flex:1;min-width:190px">${OB.optionsHTML(nonMembers.map(u => ({ value: u.id, label: `${u.display_name} (@${u.username})` })), '', nonMembers.length ? 'Выберите пользователя' : 'Все активные пользователи уже в проекте')}</select><select class="select" data-add-member-role style="width:auto">${OB.optionsHTML([{ value: 'member', label: 'Участник' }, { value: 'manager', label: 'Руководитель проекта' }], 'member')}</select><button class="btn btn-primary" data-add-member ${nonMembers.length ? '' : 'disabled'}>${OB.icon('plus', 15)} Добавить</button></div><div class="hint muted small mt-8">Пользователи создаются администратором в разделе «Администрирование» → «Пользователи».</div></div>
+      const groups = OB.projectGroups(p.id), otherGroups = OB.state.user_groups.filter(g => !groups.some(x => x.group_id === g.id));
+      const members = OB.directMembers(p.id); const nonMembers = OB.activeUsers().filter(u => !members.some(m => m.user_id === u.id));
+      return `<div class="row between mb-12"><div><div class="section-title">Команда проекта</div><div class="muted small mt-4">Проект видят только те, кто добавлен сюда лично или вместе с группой, и администратор. Читатель может только просматривать, руководитель — настраивать проект.</div></div></div>
+        <div class="card card-pad" style="padding:14px 16px">${members.map(m => `<div class="member-row">${OB.avatar(m.user)}<div class="grow"><div class="strong" style="font-size:12.5px">${OB.esc(m.user.display_name)} ${m.user.id === p.lead_id ? '<span class="badge badge-primary">Руководитель</span>' : ''}</div><div class="muted small">@${OB.esc(m.user.username)} · ${OB.roleLabel(m.user.role)}</div></div><select class="select input-sm" style="width:auto" data-member-role="${m.user_id}" ${m.user.id === p.lead_id ? 'disabled' : ''}>${OB.optionsHTML(OB.PROJECT_ROLES, m.role)}</select><button class="icon-btn" data-member-remove="${m.user_id}" ${m.user.id === p.lead_id ? 'disabled' : ''} title="Исключить из проекта" style="color:var(--danger)">${OB.icon('x', 16)}</button></div>`).join('')}</div>
+        <div class="card card-pad mt-16" style="padding:15px 16px"><div class="strong mb-8" style="font-size:12.5px">Добавить участника</div><div class="row wrap"><select class="select" data-add-member-select style="flex:1;min-width:190px">${OB.optionsHTML(nonMembers.map(u => ({ value: u.id, label: `${u.display_name} (@${u.username})` })), '', nonMembers.length ? 'Выберите пользователя' : 'Все активные пользователи уже в проекте')}</select><select class="select" data-add-member-role style="width:auto">${OB.optionsHTML(OB.PROJECT_ROLES, 'member')}</select><button class="btn btn-primary" data-add-member ${nonMembers.length ? '' : 'disabled'}>${OB.icon('plus', 15)} Добавить</button></div><div class="hint muted small mt-8">Пользователи создаются администратором в разделе «Администрирование» → «Пользователи».</div></div>
+        <div class="section-title mt-16 mb-8">Группы</div><div class="card card-pad" style="padding:14px 16px">${groups.map(g => `<div class="member-row"><span class="dot-lg" style="background:${OB.esc(g.group.color)}"></span><div class="grow"><div class="strong" style="font-size:12.5px">${OB.esc(g.group.name)}</div><div class="muted small">${OB.groupUserIds(g.group_id).length} чел.</div></div><select class="select input-sm" style="width:auto" data-group-role="${g.group_id}">${OB.optionsHTML(OB.PROJECT_ROLES, g.role, `Как в группе: ${OB.projectRoleLabel(g.group.role)}`)}</select><button class="icon-btn" data-group-remove="${g.group_id}" title="Убрать группу из проекта" aria-label="Убрать группу из проекта" style="color:var(--danger)">${OB.icon('x', 16)}</button></div>`).join('') || '<div class="muted small">Группы не добавлены.</div>'}
+          ${otherGroups.length ? `<div class="row wrap mt-12"><select class="select" data-add-group-select style="flex:1;min-width:190px">${OB.optionsHTML(otherGroups.map(g => ({ value: g.id, label: `${g.name} · ${OB.projectRoleLabel(g.role)}` })), '', 'Выберите группу')}</select><button class="btn btn-primary" data-add-group>${OB.icon('plus', 15)} Добавить группу</button></div>` : '<div class="muted small mt-8">Новые группы создаёт администратор: «Администрирование» → «Группы».</div>'}</div>
         <div class="alert alert-info mt-16">${OB.icon('info', 17)}<div>Назначая исполнителем задачи пользователя, не входящего в проект, система автоматически добавит его в команду.</div></div>`;
     }
 
@@ -225,8 +248,9 @@
     function bindTab(p) {
       const body = ref.dialog.querySelector('[data-role="settings-body"]');
       if (tab === 'main') {
+        OB.bindAvatarField(body);
         body.querySelector('[data-main-save]').onclick = async () => {
-          const patch = { name: setMainValue(null, 'name'), description: setMainValue(null, 'description'), lead_id: setMainValue(null, 'lead_id') ? Number(setMainValue(null, 'lead_id')) : null, start_date: setMainValue(null, 'start_date') || null, end_date: setMainValue(null, 'end_date') || null, color: setMainValue(null, 'color'), archived: setMainValue(null, 'archived') };
+          const patch = { name: setMainValue(null, 'name'), description: setMainValue(null, 'description'), lead_id: setMainValue(null, 'lead_id') ? Number(setMainValue(null, 'lead_id')) : null, start_date: setMainValue(null, 'start_date') || null, end_date: setMainValue(null, 'end_date') || null, color: OB.readPalette(body, 'project-color'), avatar: OB.readAvatar(body), archived: setMainValue(null, 'archived') };
           const deptSel = body.querySelector('[data-f="department_id"]'); if (deptSel && !deptSel.disabled) patch.department_id = Number(deptSel.value);
           try { await OB.api('PATCH', '/api/projects/' + p.id, patch); await OB.refresh(); OB.success('Настройки проекта сохранены'); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         };
@@ -270,10 +294,14 @@
           const uid = Number(body.querySelector('[data-add-member-select]').value); if (!uid) return;
           try { await OB.api('POST', `/api/projects/${p.id}/members`, { user_id: uid, role: body.querySelector('[data-add-member-role]').value }); await OB.refresh(); rerenderAll(); draw(); OB.success('Участник добавлен'); } catch (e) { OB.error(e); }
         });
+        const groupCall = async (method, id, data) => { try { await OB.api(method, `/api/projects/${p.id}/groups${method === 'DELETE' ? '/' + id : ''}`, data); await OB.refresh(); rerenderAll(); } catch (e) { OB.error(e); } draw(); };
+        body.querySelector('[data-add-group]')?.addEventListener('click', () => { const id = Number(body.querySelector('[data-add-group-select]').value); if (id) groupCall('POST', id, { group_id: id }); });
+        body.querySelectorAll('[data-group-role]').forEach(s => s.onchange = () => groupCall('POST', 0, { group_id: Number(s.dataset.groupRole), role: s.value || null }));
+        body.querySelectorAll('[data-group-remove]').forEach(b => b.onclick = async () => { if (await OB.confirm({ title: 'Убрать группу из проекта?', text: 'Участники группы, не добавленные в проект лично, потеряют к нему доступ.', confirmText: 'Убрать' })) groupCall('DELETE', b.dataset.groupRemove); });
         body.querySelectorAll('[data-member-role]').forEach(sel => sel.onchange = async () => { try { await OB.api('POST', `/api/projects/${p.id}/members`, { user_id: Number(sel.dataset.memberRole), role: sel.value }); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); draw(); } });
         body.querySelectorAll('[data-member-remove]').forEach(b => b.onclick = async () => {
           const u = OB.user(Number(b.dataset.memberRemove));
-          const ok = await OB.confirm({ title: 'Исключить участника?', html: `<b>${OB.esc(u ? u.display_name : 'Пользователь')}</b> потеряет доступ к проекту. Назначенные на него задачи останутся, но исполнитель будет отображаться как пользователь без доступа.`, confirmText: 'Исключить' });
+          const ok = await OB.confirm({ title: 'Исключить участника?', html: `<b>${OB.esc(u ? u.display_name : 'Пользователь')}</b> потеряет доступ к проекту, если не входит в добавленную группу. Назначенные на него задачи останутся, но исполнитель будет отображаться как пользователь без доступа.`, confirmText: 'Исключить' });
           if (!ok) return;
           try { await OB.api('DELETE', `/api/projects/${p.id}/members/${b.dataset.memberRemove}`); await OB.refresh(); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         });

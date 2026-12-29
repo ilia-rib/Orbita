@@ -62,11 +62,11 @@
     if (!task) throw new Error('Задача не найдена');
     const date = task.due_date || task.start_date || OB.today();
     const start = dayUtc(date); const end = start + 86400000;
-    const project = OB.project(task.project_id); const status = OB.status(task.status_id); const assignee = OB.user(task.assignee_id);
+    const project = OB.project(task.project_id); const status = OB.status(task.status_id);
     const parts = [];
     if (project) parts.push('Проект: ' + project.name);
     if (status) parts.push('Статус: ' + status.name);
-    if (assignee) parts.push('Исполнитель: ' + assignee.display_name);
+    if (OB.assigneeNames(task)) parts.push('Исполнители: ' + OB.assigneeNames(task));
     if (task.description) parts.push('', task.description);
     parts.push('', 'Ключ задачи: ' + task.key);
     return addEvent(calendarId, `${task.key}: ${task.title}`, parts.join('\n'), project ? project.name : '', start, end, true);

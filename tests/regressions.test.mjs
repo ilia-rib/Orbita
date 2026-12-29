@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { startServer } from '../server.mjs';
 import { DB, SCHEMA_VERSION } from '../src/db.mjs';
 import { isLocalAddress } from '../src/api.mjs';
-import { makeApp, makePhone, root } from './helpers.mjs';
+import { dropV4, makeApp, makePhone, root } from './helpers.mjs';
 
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'orbita-test-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
@@ -130,7 +130,7 @@ test('--open без программы для открытия браузера 
 test('Миграции: старая база обновляется с резервной копией, более новая не открывается', (t) => {
   const dir = tmp(t), file = path.join(dir, 'orbita.db');
   new DB(file).close();
-  let d = new DatabaseSync(file); d.exec(`DROP INDEX idx_comments_task; DROP TABLE deleted_tasks; DROP INDEX idx_audit_created; PRAGMA user_version = 0;
+  let d = new DatabaseSync(file); dropV4(d); d.exec(`DROP INDEX idx_comments_task; DROP TABLE deleted_tasks; DROP INDEX idx_audit_created; PRAGMA user_version = 0;
     ALTER TABLE audit_log DROP COLUMN user_name; ALTER TABLE audit_log DROP COLUMN acting_admin_id; ALTER TABLE audit_log DROP COLUMN acting_admin_name;
     ALTER TABLE task_history DROP COLUMN acting_admin_id; ALTER TABLE task_history DROP COLUMN acting_admin_name;`); d.close();
   const db = new DB(file);

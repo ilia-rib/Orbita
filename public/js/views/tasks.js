@@ -7,12 +7,12 @@
     const me = OB.me(); const today = OB.today();
     let list = OB.state.tasks.filter(t => !t.archived);
     if (filters.project) list = list.filter(t => t.project_id === Number(filters.project));
-    if (filters.view === 'mine') list = list.filter(t => t.assignee_id === me.id && !OB.isDone(t));
+    if (filters.view === 'mine') list = list.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t));
     if (filters.view === 'overdue') list = list.filter(t => OB.isOverdue(t));
     if (filters.view === 'done') list = list.filter(t => OB.isDone(t));
     if (filters.status) list = list.filter(t => t.status_id === Number(filters.status));
-    if (filters.assignee === 'none') list = list.filter(t => !t.assignee_id);
-    else if (filters.assignee) list = list.filter(t => t.assignee_id === Number(filters.assignee));
+    if (filters.assignee === 'none') list = list.filter(t => !OB.assigneeIds(t).length);
+    else if (filters.assignee) list = list.filter(t => OB.isAssignee(t, filters.assignee));
     if (filters.priority) list = list.filter(t => t.priority === filters.priority);
     const q = filters.search.trim().toLowerCase();
     if (q) list = list.filter(t => OB.taskSearchText(t).includes(q));
@@ -29,8 +29,8 @@
   function exportCSV(list) {
     const rows = [['Ключ', 'Название', 'Проект', 'Статус', 'Приоритет', 'Исполнитель', 'Планируемое начало', 'Срок', 'Планируемая дата', 'Фактическая дата', 'Оценка, ч', 'Затрачено, ч', 'Авто, ч', 'Теги', 'Описание']];
     for (const t of list) {
-      const p = OB.project(t.project_id), s = OB.status(t.status_id), u = OB.user(t.assignee_id);
-      rows.push([t.key, t.title, p ? p.name : '', s ? s.name : '', (OB.PRIORITIES[t.priority] || {}).label || t.priority, u ? u.display_name : '', t.start_date || '', t.due_date || '', t.planned_date || '', t.actual_date || '', OB.minsToHours(t.estimate_minutes), OB.minsToHours(t.spent_minutes), t.auto_elapsed_minutes == null ? '' : OB.minsToHours(t.auto_elapsed_minutes), (t.tags || []).join(', '), t.description || '']);
+      const p = OB.project(t.project_id), s = OB.status(t.status_id);
+      rows.push([t.key, t.title, p ? p.name : '', s ? s.name : '', (OB.PRIORITIES[t.priority] || {}).label || t.priority, OB.assigneeNames(t), t.start_date || '', t.due_date || '', t.planned_date || '', t.actual_date || '', OB.minsToHours(t.estimate_minutes), OB.minsToHours(t.spent_minutes), t.auto_elapsed_minutes == null ? '' : OB.minsToHours(t.auto_elapsed_minutes), (t.tags || []).join(', '), t.description || '']);
     }
     const csv = '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
     OB.download(`orbita-tasks-${OB.today()}.csv`, csv, 'text/csv;charset=utf-8');
@@ -52,7 +52,7 @@
     root.innerHTML = `
       <div class="page-head">
         <div><h1>Задачи</h1><div class="desc">Единый список задач по всем доступным проектам. Фильтруйте, сортируйте и открывайте карточку для редактирования.</div></div>
-        <div class="page-actions"><button class="btn" data-action="export-csv">${OB.icon('download', 15)} Экспорт CSV</button><button class="btn btn-primary" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button></div>
+        <div class="page-actions"><button class="btn" data-action="export-csv">${OB.icon('download', 15)} Экспорт CSV</button>${OB.editableProjects().length ? `<button class="btn btn-primary" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button>` : ''}</div>
       </div>
       <div class="filter-bar">
         <div class="segmented">${tabs.map(([k, l]) => `<button class="${filters.view === k ? 'active' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
@@ -69,20 +69,20 @@
         <div class="table-scroll"><table class="data-table">
           <thead><tr><th>Задача</th><th>Проект</th><th>Статус</th><th>Приоритет</th><th>Исполнитель</th><th>Срок</th><th>Затрачено</th><th>Обновлена</th></tr></thead>
           <tbody>${visible.map(t => {
-            const p = OB.project(t.project_id), s = OB.status(t.status_id), u = OB.user(t.assignee_id), done = OB.isDone(t), overdue = OB.isOverdue(t);
+            const p = OB.project(t.project_id), s = OB.status(t.status_id), done = OB.isDone(t), overdue = OB.isOverdue(t);
             return `<tr class="clickable" data-task-id="${t.id}">
               <td><div class="task-title-cell"><span class="task-key">${OB.esc(t.key)}</span><div><div class="task-title ${done ? 'done' : ''}">${OB.esc(t.title)}</div>${(t.tags || []).length ? `<div class="chips-row" style="margin-top:4px">${t.tags.slice(0, 3).map(x => `<span class="tag">${OB.esc(x)}</span>`).join('')}</div>` : ''}</div></div></td>
               <td><span class="muted nowrap">${OB.esc(p ? p.name : '—')}</span></td>
               <td>${OB.statusChip(s)}</td>
               <td>${OB.priorityHTML(t.priority)}</td>
-              <td>${u ? `<span class="row gap-6">${OB.avatar(u, 'sm')}<span class="nowrap">${OB.esc(u.display_name)}</span></span>` : '<span class="muted">—</span>'}</td>
+              <td>${OB.assigneesHTML(t, { withName: true }) || '<span class="muted">—</span>'}</td>
               <td class="nowrap ${overdue ? 'overdue-text' : ''}">${t.due_date ? OB.fmtDateShort(t.due_date) : '<span class="muted">—</span>'}</td>
               <td class="nowrap"><span>${t.spent_minutes ? OB.fmtMinutes(t.spent_minutes) : '<span class="muted">—</span>'}</span>${t.estimate_minutes ? `<span class="muted small"> / ${OB.fmtMinutes(t.estimate_minutes)}</span>` : ''}</td>
               <td class="nowrap muted small">${OB.timeAgo(t.updated_at)}</td>
             </tr>`;
           }).join('')}</tbody>
         </table></div>
-        <div class="mobile-cards">${visible.map(t => { const s = OB.status(t.status_id), u = OB.user(t.assignee_id), done = OB.isDone(t); return `<div class="mobile-task-card" data-task-id="${t.id}"><div class="mt-top"><span class="task-key">${OB.esc(t.key)}</span>${OB.statusChip(s)}${OB.priorityHTML(t.priority)}</div><div class="mt-title ${done ? 'task-title done' : ''}">${OB.esc(t.title)}</div><div class="mt-meta"><span>${OB.esc(OB.project(t.project_id)?.name || '')}</span>${u ? `<span class="row gap-4">${OB.avatar(u, 'sm')} ${OB.esc(u.display_name)}</span>` : ''}${t.due_date ? `<span class="${OB.isOverdue(t) ? 'overdue-text' : ''}">${OB.icon('calendar', 12)} ${OB.fmtDateShort(t.due_date)}</span>` : ''}</div></div>`; }).join('')}</div>
+        <div class="mobile-cards">${visible.map(t => { const s = OB.status(t.status_id), done = OB.isDone(t); return `<div class="mobile-task-card" data-task-id="${t.id}"><div class="mt-top"><span class="task-key">${OB.esc(t.key)}</span>${OB.statusChip(s)}${OB.priorityHTML(t.priority)}</div><div class="mt-title ${done ? 'task-title done' : ''}">${OB.esc(t.title)}</div><div class="mt-meta"><span>${OB.esc(OB.project(t.project_id)?.name || '')}</span>${OB.assigneesHTML(t, { withName: true })}${t.due_date ? `<span class="${OB.isOverdue(t) ? 'overdue-text' : ''}">${OB.icon('calendar', 12)} ${OB.fmtDateShort(t.due_date)}</span>` : ''}</div></div>`; }).join('')}</div>
       </div>
       ${list.length > filters.limit ? `<div class="text-center mt-16"><button class="btn" data-action="more">Показать ещё ${Math.min(80, list.length - filters.limit)} из ${list.length - filters.limit}</button></div>` : ''}`
       : OB.emptyState('tasks', filters.search || filters.project || filters.status || filters.assignee || filters.priority || filters.view !== 'all' ? 'Ничего не найдено' : 'Задач пока нет', filters.search || filters.project || filters.status || filters.assignee || filters.priority || filters.view !== 'all' ? 'Попробуйте изменить условия фильтрации или сбросьте фильтры.' : 'Создайте первую задачу — она появится в списке, на доске и в диаграмме Ганта.', `<button class="btn btn-primary mt-8" data-action="new-task-or-reset">${OB.icon('plus', 15)} ${filters.search || filters.project || filters.status || filters.assignee || filters.priority || filters.view !== 'all' ? 'Сбросить фильтры' : 'Создать задачу'}</button>`)}

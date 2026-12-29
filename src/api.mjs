@@ -4,12 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   VERSION, APP_NAME, nowISO, todayISO, parseJson, cleanString, boolInt, slugKey, HttpError,
-  requireString, optionalDate, optionalDateTime, optionalInt, escapeLike,
+  requireString, optionalDate, optionalDateTime, optionalInt, optionalAvatar, idList, escapeLike,
 } from './util.mjs';
 import {
   hashPassword, verifyPassword, validatePassword, publicUser, createSession, revokeSession,
-  authenticate, revokeUserSessions, isAdmin, canAccessProject, canManageProject, requireAdmin, requireProjectAccess,
-  requireProjectManage,
+  authenticate, revokeUserSessions, isAdmin, projectRole, canManageProject, canCreateProjects, requireAdmin, requireProjectWrite,
+  requireProjectManage, requireTaskAccess, canViewPersonal,
 } from './auth.mjs';
 import {
   createProjectScaffold, audit, logChange, getMeta, setMeta, DEFAULT_STATUSES,
@@ -17,6 +17,8 @@ import {
 } from './db.mjs';
 import { nullLogger } from './log.mjs';
 
+const USER_ROLES = ['admin', 'manager', 'member', 'reader'];
+const PROJECT_ROLES = ['manager', 'member', 'reader'];
 const PRIORITIES = ['low', 'normal', 'high', 'critical'];
 const TASK_TYPES = ['task', 'bug', 'feature', 'epic'];
 const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select', 'multiselect', 'user', 'checkbox', 'url', 'tags'];
@@ -27,6 +29,7 @@ const LOGIN_LIMIT_PAIR = 12; // неудач на «IP + логин»
 const LOGIN_LIMIT_IP = 60; // неудач с одного IP по всем логинам
 const DUMMY_PASSWORD = hashPassword('orbita-timing-placeholder');
 const MAX_BODY = 4 * 1024 * 1024;
+const MAX_FILE = 50 * 1024 * 1024;
 const MAX_SYNC_BODY = 64 * 1024 * 1024;
 const STATE_HISTORY_LIMIT = 500;
 const SLOW_REQUEST_MS = 3000;
@@ -127,14 +130,74 @@ function getBoard(db, id) {
   return b;
 }
 
-function taskOut(row) {
-  if (!row) return null;
+/** assigneeIds — все исполнители по порядку, viewers — для кого открыта задача с ограниченной видимостью. */
+function taskOut(row, assigneeIds, viewers = null) {
   const { custom_json, tags, ...rest } = row;
   let auto = null;
   if (row.assigned_at && row.completed_at) {
     auto = Math.max(0, Math.round((new Date(row.completed_at).getTime() - new Date(row.assigned_at).getTime()) / 60000));
   }
-  return { ...rest, tags: parseJson(tags, []), custom: parseJson(custom_json, {}), auto_elapsed_minutes: auto };
+  return {
+    ...rest, assignee_ids: assigneeIds, viewer_user_ids: viewers?.users || [], viewer_group_ids: viewers?.groups || [],
+    tags: parseJson(tags, []), custom: parseJson(custom_json, {}), auto_elapsed_minutes: auto,
+  };
+}
+
+function assigneesOf(db, taskId) {
+  return db.all('SELECT user_id FROM task_assignees WHERE task_id=? ORDER BY position', taskId).map(r => r.user_id);
+}
+function loadTask(db, row) { return taskOut(row, assigneesOf(db, row.id)); }
+
+/** Группирует строки «владелец → пользователь или группа» по владельцу. */
+function viewersByOwner(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    if (!map.has(r.owner)) map.set(r.owner, { users: [], groups: [] });
+    if (r.user_id) map.get(r.owner).users.push(r.user_id); else map.get(r.owner).groups.push(r.group_id);
+  }
+  return map;
+}
+
+/** Заменяет список тех, кому открыта запись. table: task_viewers или note_viewers. */
+function saveViewers(db, table, column, id, body) {
+  for (const [key, col, source] of [['viewer_user_ids', 'user_id', 'users'], ['viewer_group_ids', 'group_id', 'user_groups']]) {
+    if (body[key] === undefined) continue;
+    db.run(`DELETE FROM ${table} WHERE ${column}=? AND ${col} IS NOT NULL`, id);
+    for (const ref of idList(body[key])) {
+      if (db.get(`SELECT id FROM ${source} WHERE id=?`, ref)) db.run(`INSERT INTO ${table} (${column},${col}) VALUES (?,?)`, id, ref);
+    }
+  }
+}
+const hasVisibility = (b) => ['visibility', 'viewer_user_ids', 'viewer_group_ids'].some(k => b[k] !== undefined);
+
+/** Новый список исполнителей или undefined. Прежние клиенты присылают одного: он заменяет первого, остальные сохраняются. */
+function requestedAssignees(body, current = []) {
+  if (body.assignee_ids !== undefined) return Array.isArray(body.assignee_ids) ? [...new Set(body.assignee_ids.map(parseId))] : [];
+  if (body.assignee_id === undefined) return undefined;
+  const id = body.assignee_id ? parseId(body.assignee_id) : null;
+  const rest = current.slice(1).filter(x => x !== id);
+  return id ? [id, ...rest] : rest;
+}
+function checkAssignees(db, projectId, ids) {
+  for (const id of ids) {
+    const u = getUserRow(db, id);
+    if (!u.active) throw new HttpError(400, `Нельзя назначить отключённого пользователя: ${u.display_name}`);
+    if (u.role === 'reader' || projectRole(db, u, projectId) === 'reader') throw new HttpError(400, `${u.display_name}: у читателя нет прав на изменение задач, поэтому его нельзя назначить исполнителем`);
+  }
+}
+/** Записывает исполнителей и добавляет новых в команду проекта. */
+function saveAssignees(db, project, taskId, ids) {
+  db.run('DELETE FROM task_assignees WHERE task_id=?', taskId);
+  ids.forEach((id, i) => {
+    db.run('INSERT INTO task_assignees (task_id,user_id,position) VALUES (?,?,?)', taskId, id, i);
+    if (db.get('SELECT 1 AS x FROM project_roles WHERE project_id=? AND user_id=?', project.id, id)) return;
+    db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', project.department_id, id);
+    db.run("INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,'member')", project.id, id);
+  });
+}
+function checkLead(user) {
+  if (user.role === 'reader') throw new HttpError(400, 'Пользователь с ролью «Читатель» не может руководить проектом');
+  return user.id;
 }
 
 function sanitizeCustomValue(field, value) {
@@ -237,7 +300,7 @@ function findEditConflicts(current, base, patch) {
 function noteTaskId(db, user, value) {
   if (!value) return null;
   const task = getTask(db, value);
-  requireProjectAccess(db, user, task.project_id);
+  requireTaskAccess(db, user, task);
   return task.id;
 }
 
@@ -253,19 +316,21 @@ function checkRequiredCustom(db, projectId, custom, fields) {
 export function buildState(db, user, { fullHistory = false } = {}) {
   const version = db.dataVersion();
   const admin = isAdmin(user);
-  const allUsers = db.all('SELECT id,username,display_name,email,role,color,active,created_at,updated_at FROM users ORDER BY display_name COLLATE NOCASE');
+  const allUsers = db.all(`SELECT id,username,display_name,middle_name,email,role,color,avatar,active,created_at,updated_at${admin ? ',personal_viewer' : ''} FROM users ORDER BY display_name COLLATE NOCASE`);
   const users = admin ? allUsers : allUsers.filter(u => u.active);
   const departments = admin
     ? db.all('SELECT * FROM departments ORDER BY name COLLATE NOCASE')
-    : db.all(`SELECT d.* FROM departments d JOIN department_members dm ON dm.department_id=d.id WHERE dm.user_id=? ORDER BY d.name COLLATE NOCASE`, user.id);
+    : db.all(`SELECT * FROM departments WHERE id IN (SELECT department_id FROM department_members WHERE user_id=?)
+              OR id IN (SELECT p.department_id FROM projects p JOIN project_roles r ON r.project_id=p.id WHERE r.user_id=?) ORDER BY name COLLATE NOCASE`, user.id, user.id);
   // Списки ID передаются одним JSON-параметром: число переменных в запросе SQLite ограничено.
   const deptIds = JSON.stringify(departments.map(d => d.id));
   const departmentMembers = departments.length
     ? db.all(`SELECT dm.department_id, dm.user_id FROM department_members dm WHERE dm.department_id IN (SELECT value FROM json_each(?))`, deptIds)
     : [];
-  const projects = admin
+  const projects = (admin
     ? db.all('SELECT * FROM projects ORDER BY archived ASC, name COLLATE NOCASE')
-    : db.all(`SELECT p.* FROM projects p JOIN project_members pm ON pm.project_id=p.id WHERE pm.user_id=? ORDER BY p.archived ASC, p.name COLLATE NOCASE`, user.id);
+    : db.all(`SELECT p.* FROM projects p LEFT JOIN project_roles r ON r.project_id=p.id AND r.user_id=? WHERE r.rank IS NOT NULL OR p.lead_id=? ORDER BY p.archived ASC, p.name COLLATE NOCASE`, user.id, user.id)
+  ).map(p => ({ ...p, my_role: projectRole(db, user, p.id) }));
   const projectIds = projects.map(p => p.id);
   const pids = JSON.stringify(projectIds);
   const projectMembers = projectIds.length
@@ -280,11 +345,23 @@ export function buildState(db, user, { fullHistory = false } = {}) {
   const taskRows = projectIds.length
     ? db.all(`SELECT * FROM tasks WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY project_id, position, id`, pids)
     : [];
-  const tasks = taskRows.map(taskOut);
-  const ofProjects = 'IN (SELECT id FROM tasks WHERE project_id IN (SELECT value FROM json_each(?)))';
-  const comments = db.all(`SELECT * FROM comments WHERE task_id ${ofProjects} ORDER BY created_at, id`, pids);
+  const assignees = new Map();
+  for (const a of db.all('SELECT task_id,user_id FROM task_assignees ORDER BY task_id, position')) {
+    if (assignees.has(a.task_id)) assignees.get(a.task_id).push(a.user_id); else assignees.set(a.task_id, [a.user_id]);
+  }
+  const taskViewers = viewersByOwner(db.all('SELECT task_id AS owner,user_id,group_id FROM task_viewers'));
+  const myGroups = new Set(db.all('SELECT group_id FROM group_members WHERE user_id=?', user.id).map(g => g.group_id));
+  const opened = (v) => !!v && (v.users.includes(user.id) || v.groups.some(g => myGroups.has(g)));
+  const managed = new Set(projects.filter(p => p.my_role === 'manager').map(p => p.id));
+  // Условие совпадает с canAccessTask, но проверяется без отдельного запроса на каждую задачу.
+  const tasks = taskRows
+    .filter(t => t.visibility !== 'restricted' || managed.has(t.project_id) || t.reporter_id === user.id || assignees.get(t.id)?.includes(user.id) || opened(taskViewers.get(t.id)))
+    .map(t => taskOut(t, assignees.get(t.id) || [], taskViewers.get(t.id)));
+  const tids = JSON.stringify(tasks.map(t => t.id));
+  const ofTasks = 'IN (SELECT value FROM json_each(?))';
+  const comments = db.all(`SELECT * FROM comments WHERE task_id ${ofTasks} ORDER BY created_at, id`, tids);
   // Полная история задачи загружается отдельно: GET /api/tasks/:id/history.
-  const history = db.all(`SELECT * FROM task_history WHERE task_id ${ofProjects} ORDER BY created_at DESC, id DESC LIMIT ?`, pids, fullHistory ? -1 : STATE_HISTORY_LIMIT);
+  const history = db.all(`SELECT * FROM task_history WHERE task_id ${ofTasks} ORDER BY created_at DESC, id DESC LIMIT ?`, tids, fullHistory ? -1 : STATE_HISTORY_LIMIT);
   const boards = projectIds.length
     ? db.all(`SELECT * FROM boards WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY project_id, id`, pids).map(b => ({ ...b, filters: parseJson(b.filters, {}), card_fields: parseJson(b.card_fields, []) }))
     : [];
@@ -299,19 +376,31 @@ export function buildState(db, user, { fullHistory = false } = {}) {
     ? db.all('SELECT * FROM reports ORDER BY id')
     : db.all('SELECT * FROM reports WHERE owner_id=? OR shared=1 ORDER BY id', user.id)
   ).map(r => ({ ...r, shared: !!r.shared, config: parseJson(r.config, {}) }));
-  const notes = (admin ? db.all('SELECT * FROM notes ORDER BY updated_at DESC') : db.all('SELECT * FROM notes WHERE user_id=? ORDER BY updated_at DESC', user.id)).map(n => ({ ...n, pinned: !!n.pinned }));
+  const noteViewers = viewersByOwner(db.all('SELECT note_id AS owner,user_id,group_id FROM note_viewers'));
+  const notes = db.all('SELECT * FROM notes ORDER BY updated_at DESC')
+    .map(n => ({ ...n, pinned: !!n.pinned, viewer_user_ids: noteViewers.get(n.id)?.users || [], viewer_group_ids: noteViewers.get(n.id)?.groups || [], shared_with_me: n.user_id !== user.id && (n.visibility === 'all' || (n.visibility === 'shared' && opened(noteViewers.get(n.id)))) }))
+    .filter(n => admin || n.user_id === user.id || n.shared_with_me);
+  const attachments = db.all(`SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) AND (task_id IS NULL OR task_id ${ofTasks}) ORDER BY id`, pids, tids);
   const events = (admin ? db.all('SELECT * FROM events ORDER BY start_at') : db.all('SELECT * FROM events WHERE user_id=? ORDER BY start_at', user.id)).map(e => ({ ...e, all_day: !!e.all_day }));
   return {
     version,
     server: { name: APP_NAME, version: VERSION, now: nowISO(), offline: true },
-    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null },
+    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(db, user) },
     users, departments, department_members: departmentMembers,
     projects, project_members: projectMembers, statuses, fields, tasks, comments, history,
-    boards, sprints, dashboards, reports, notes, events,
+    boards, sprints, dashboards, reports, notes, events, attachments,
+    user_groups: db.all('SELECT * FROM user_groups ORDER BY name COLLATE NOCASE'),
+    group_members: db.all('SELECT group_id,user_id FROM group_members'),
+    project_groups: db.all('SELECT project_id,group_id,role FROM project_groups WHERE project_id IN (SELECT value FROM json_each(?))', pids),
+    // Чьи личные данные доступны; сами данные в общее состояние не попадают.
+    personal_owner_ids: allUsers.filter(u => canViewPersonal(db, user, u.id)).map(u => u.id),
+    personal_access: admin ? db.all('SELECT owner_id,viewer_id FROM personal_access') : [],
+    feedback: db.all('SELECT * FROM feedback ORDER BY created_at DESC, id DESC'),
+    feedback_comments: db.all('SELECT * FROM feedback_comments ORDER BY created_at, id'),
   };
 }
 
-async function readBody(req, maxBytes = MAX_BODY) {
+async function readBody(req, maxBytes = MAX_BODY, raw = false) {
   return new Promise((resolve, reject) => {
     let size = 0;
     let chunks = [];
@@ -325,6 +414,7 @@ async function readBody(req, maxBytes = MAX_BODY) {
     });
     req.on('end', () => {
       if (size > maxBytes) return;
+      if (raw) return resolve(Buffer.concat(chunks));
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
       catch { reject(new HttpError(400, 'Некорректный JSON в запросе')); }
@@ -497,14 +587,14 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     if (!/^[a-z0-9._-]+$/.test(uname)) throw new HttpError(400, 'Недопустимый логин');
     if (db.get('SELECT id FROM users WHERE username=?', uname)) throw new HttpError(409, 'Пользователь с таким логином уже существует');
     const password = validatePassword(ctx.body.password);
-    const role = ['admin', 'manager', 'member'].includes(ctx.body.role) ? ctx.body.role : 'member';
+    const role = USER_ROLES.includes(ctx.body.role) ? ctx.body.role : 'member';
     const displayName = requireString(ctx.body.display_name, 'Имя', { min: 1, max: 80 });
     const email = cleanString(ctx.body.email, 120);
     const color = sanitizeColor(ctx.body.color, COLORS[Math.floor(Math.random() * COLORS.length)]);
     const ts = nowISO();
     const { salt, hash } = hashPassword(password);
-    const r = db.run(`INSERT INTO users (username,display_name,email,role,color,password_hash,password_salt,active,created_at,updated_at)
-                      VALUES (?,?,?,?,?,?,?,?,?,?)`, uname, displayName, email, role, color, hash, salt, boolInt(ctx.body.active ?? true), ts, ts);
+    const r = db.run(`INSERT INTO users (username,display_name,middle_name,avatar,personal_viewer,email,role,color,password_hash,password_salt,active,created_at,updated_at)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, uname, displayName, cleanString(ctx.body.middle_name, 80), optionalAvatar(ctx.body.avatar), boolInt(ctx.body.personal_viewer), email, role, color, hash, salt, boolInt(ctx.body.active ?? true), ts, ts);
     audit(db, ctx.user.id, 'user_create', 'user', r.id, `Логин: ${uname}, роль: ${role}`);
     return { id: r.id };
   });
@@ -523,9 +613,12 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     }
     if (b.display_name !== undefined) next.display_name = requireString(b.display_name, 'Имя', { min: 1, max: 80 });
     if (b.email !== undefined) next.email = cleanString(b.email, 120);
+    if (b.middle_name !== undefined) next.middle_name = cleanString(b.middle_name, 80);
+    if (b.avatar !== undefined) next.avatar = optionalAvatar(b.avatar);
+    if (b.personal_viewer !== undefined) next.personal_viewer = boolInt(b.personal_viewer);
     if (b.color !== undefined) next.color = sanitizeColor(b.color, target.color);
     if (b.role !== undefined) {
-      if (!['admin', 'manager', 'member'].includes(b.role)) throw new HttpError(400, 'Некорректная роль');
+      if (!USER_ROLES.includes(b.role)) throw new HttpError(400, 'Некорректная роль');
       next.role = b.role;
     }
     if (b.active !== undefined) next.active = boolInt(b.active);
@@ -533,8 +626,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     const removingAdmin = target.role === 'admin' && target.active && (next.role !== 'admin' || !next.active);
     if (removingAdmin && activeAdmins.filter(id => id !== target.id).length === 0) throw new HttpError(409, 'Нельзя лишить прав последнего активного администратора');
     if (target.id === ctx.user.id && !next.active) throw new HttpError(409, 'Нельзя отключить собственную учётную запись');
-    db.run('UPDATE users SET username=?,display_name=?,email=?,role=?,color=?,active=?,updated_at=? WHERE id=?',
-      next.username, next.display_name, next.email, next.role, next.color, next.active, ts, target.id);
+    db.run('UPDATE users SET username=?,display_name=?,middle_name=?,avatar=?,personal_viewer=?,email=?,role=?,color=?,active=?,updated_at=? WHERE id=?',
+      next.username, next.display_name, next.middle_name, next.avatar, next.personal_viewer, next.email, next.role, next.color, next.active, ts, target.id);
     if (b.password) {
       const pwd = validatePassword(b.password);
       const { salt, hash } = hashPassword(pwd);
@@ -558,7 +651,12 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     }
     audit(db, ctx.user.id, 'user_delete', 'user', target.id, `Логин: ${target.username}`);
     revokeUserSessions(db, target.id);
-    db.run('DELETE FROM users WHERE id=?', target.id);
+    db.tx(() => {
+      db.run('DELETE FROM users WHERE id=?', target.id);
+      // Первым исполнителем становится следующий из оставшихся.
+      db.run(`UPDATE tasks SET assignee_id=(SELECT user_id FROM task_assignees a WHERE a.task_id=tasks.id ORDER BY position LIMIT 1)
+              WHERE assignee_id IS NULL AND id IN (SELECT task_id FROM task_assignees)`);
+    });
     return { ok: true };
   });
 
@@ -642,7 +740,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
   add('GET', '/api/admin/system', (ctx) => {
     requireAdmin(ctx.user);
     const counts = {};
-    for (const table of ['users', 'departments', 'projects', 'tasks', 'comments', 'notes', 'events', 'dashboards', 'reports']) {
+    for (const table of ['users', 'user_groups', 'departments', 'projects', 'tasks', 'comments', 'attachments', 'notes', 'events', 'dashboards', 'reports', 'feedback']) {
       counts[table] = db.get(`SELECT COUNT(*) AS n FROM ${table}`).n;
     }
     let dbSize = 0;
@@ -662,10 +760,14 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     const tmp = path.join(dataDir, `orbita-backup-${stamp}.db`);
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* ignore */ }
     db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-    const buf = fs.readFileSync(tmp);
-    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
-    audit(db, ctx.user.id, 'backup_download', 'database', '', `Размер: ${buf.length} байт`);
-    resDownload(ctx.res, buf, `orbita-backup-${stamp}.db`, 'application/octet-stream');
+    // Файл отдаётся потоком: вместе с вложениями база может не поместиться в память.
+    const size = fs.statSync(tmp).size;
+    audit(db, ctx.user.id, 'backup_download', 'database', '', `Размер: ${size} байт`);
+    ctx.res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="orbita-backup-${stamp}.db"`, 'Content-Length': size, 'Cache-Control': 'no-store' });
+    const stream = fs.createReadStream(tmp);
+    stream.on('error', (e) => { log.error('api', 'Сбой при отправке резервной копии', {}, e); ctx.res.destroy(); });
+    ctx.res.on('close', () => { stream.destroy(); fs.unlink(tmp, () => {}); });
+    stream.pipe(ctx.res);
     return { __handled: true };
   });
 
@@ -726,19 +828,22 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
 
   // ---------- projects ----------
   add('POST', '/api/projects', (ctx) => {
-    if (!['admin', 'manager'].includes(ctx.user.role)) throw new HttpError(403, 'Создавать проекты могут администраторы и руководители');
+    if (!canCreateProjects(db, ctx.user)) throw new HttpError(403, 'Создавать проекты могут администраторы и руководители');
     const dept = db.get('SELECT * FROM departments WHERE id=?', parseId(ctx.body.department_id));
     if (!dept) throw new HttpError(400, 'Выберите отдел');
     if (!isAdmin(ctx.user) && !db.get('SELECT 1 FROM department_members WHERE department_id=? AND user_id=?', dept.id, ctx.user.id)) {
       throw new HttpError(403, 'Вы не состоите в выбранном отделе');
     }
-    const key = requireString(ctx.body.key, 'Код проекта', { min: 2, max: 12 }).toUpperCase();
-    if (!/^[A-Z][A-Z0-9]+$/.test(key)) throw new HttpError(400, 'Код проекта: латинские буквы и цифры, начиная с буквы (2–12 символов)');
-    if (db.get('SELECT id FROM projects WHERE key=?', key)) throw new HttpError(409, 'Проект с таким кодом уже существует');
+    const key = requireString(String(ctx.body.key ?? '').normalize('NFC'), 'Код проекта', { max: 40 }).toUpperCase();
+    if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(key)) throw new HttpError(400, 'Код проекта не может содержать переносы строк и управляющие символы');
+    if ([...key].length > 12) throw new HttpError(400, 'Код проекта — не длиннее 12 символов');
+    // COLLATE NOCASE различает регистр кириллицы, поэтому сравниваем через lower_u.
+    if (db.get('SELECT id FROM projects WHERE lower_u(key)=?', key.toLowerCase())) throw new HttpError(409, 'Проект с таким кодом уже существует');
     const name = requireString(ctx.body.name, 'Название проекта', { max: 160 });
     const ts = nowISO();
     let leadId = ctx.user.id;
-    if (ctx.body.lead_id) { leadId = getUserRow(db, ctx.body.lead_id).id; }
+    if (ctx.body.lead_id) leadId = checkLead(getUserRow(db, ctx.body.lead_id));
+    const avatar = optionalAvatar(ctx.body.avatar);
     const pid = db.tx(() => {
       db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', dept.id, ctx.user.id);
       const id = createProjectScaffold(db, {
@@ -747,6 +852,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       }, ts);
       db.run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', id, leadId, 'manager');
       db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', dept.id, leadId);
+      if (avatar) db.run('UPDATE projects SET avatar=? WHERE id=?', avatar, id);
       audit(db, ctx.user.id, 'project_create', 'project', id, `${key} ${name}`);
       return id;
     });
@@ -767,11 +873,12 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     }
     const name = b.name !== undefined ? requireString(b.name, 'Название проекта', { max: 160 }) : p.name;
     let leadId = p.lead_id;
-    if (b.lead_id !== undefined) leadId = b.lead_id ? getUserRow(db, b.lead_id).id : null;
-    db.run(`UPDATE projects SET department_id=?,name=?,description=?,color=?,lead_id=?,start_date=?,end_date=?,archived=?,updated_at=? WHERE id=?`,
+    if (b.lead_id !== undefined) leadId = !b.lead_id ? null : Number(b.lead_id) === p.lead_id ? p.lead_id : checkLead(getUserRow(db, b.lead_id));
+    db.run(`UPDATE projects SET department_id=?,name=?,description=?,color=?,avatar=?,lead_id=?,start_date=?,end_date=?,archived=?,updated_at=? WHERE id=?`,
       deptId, name,
       b.description !== undefined ? cleanString(b.description, 3000) : p.description,
       b.color !== undefined ? sanitizeColor(b.color, p.color) : p.color,
+      b.avatar !== undefined ? optionalAvatar(b.avatar) : p.avatar,
       leadId,
       b.start_date !== undefined ? optionalDate(b.start_date, 'Дата начала') : p.start_date,
       b.end_date !== undefined ? optionalDate(b.end_date, 'Дата окончания') : p.end_date,
@@ -801,7 +908,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     requireProjectManage(db, ctx.user, p.id);
     const target = getUserRow(db, ctx.body.user_id);
     if (!target.active) throw new HttpError(409, 'Пользователь отключён');
-    const role = ctx.body.role === 'manager' ? 'manager' : 'member';
+    const role = PROJECT_ROLES.includes(ctx.body.role) ? ctx.body.role : 'member';
     db.run(`INSERT INTO project_members (project_id,user_id,role) VALUES (?,?,?)
             ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role`, p.id, target.id, role);
     db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', p.department_id, target.id);
@@ -816,6 +923,26 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     if (p.lead_id === uid) throw new HttpError(409, 'Сначала назначьте другого руководителя проекта');
     db.run('DELETE FROM project_members WHERE project_id=? AND user_id=?', p.id, uid);
     audit(db, ctx.user.id, 'project_member_remove', 'project', p.id, `Пользователь ${uid}`);
+    return { ok: true };
+  });
+
+  // Видимость проекта для групп. role = null — роль берётся из самой группы.
+  add('POST', '/api/projects/:id/groups', (ctx) => {
+    const p = getProject(db, ctx.params.id);
+    requireProjectManage(db, ctx.user, p.id);
+    const g = db.get('SELECT * FROM user_groups WHERE id=?', parseId(ctx.body.group_id));
+    if (!g) throw new HttpError(404, 'Группа не найдена');
+    const role = PROJECT_ROLES.includes(ctx.body.role) ? ctx.body.role : null;
+    db.run(`INSERT INTO project_groups (project_id,group_id,role) VALUES (?,?,?)
+            ON CONFLICT(project_id,group_id) DO UPDATE SET role=excluded.role`, p.id, g.id, role);
+    audit(db, ctx.user.id, 'project_group_add', 'project', p.id, `${g.name} (${role || g.role})`);
+    return { ok: true };
+  });
+  add('DELETE', '/api/projects/:id/groups/:groupId', (ctx) => {
+    const p = getProject(db, ctx.params.id);
+    requireProjectManage(db, ctx.user, p.id);
+    db.run('DELETE FROM project_groups WHERE project_id=? AND group_id=?', p.id, parseId(ctx.params.groupId));
+    audit(db, ctx.user.id, 'project_group_remove', 'project', p.id, `Группа ${ctx.params.groupId}`);
     return { ok: true };
   });
 
@@ -948,7 +1075,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
   add('POST', '/api/tasks', (ctx) => {
     const pid = parseId(ctx.body.project_id);
     const project = getProject(db, pid);
-    requireProjectAccess(db, ctx.user, pid);
+    requireProjectWrite(db, ctx.user, pid);
     const title = requireString(ctx.body.title, 'Название задачи', { max: 300 });
     const statuses = db.all('SELECT * FROM statuses WHERE project_id=? ORDER BY position,id', pid);
     if (!statuses.length) throw new HttpError(409, 'В проекте нет статусов');
@@ -964,12 +1091,10 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     const fields = db.all('SELECT * FROM fields WHERE project_id=?', pid);
     const custom = applyCustomDefaults(fields, sanitizeCustomPatch(db, pid, ctx.body.custom || {}, {}, fields.filter(f => !f.builtin)));
     checkRequiredCustom(db, pid, custom, fields.filter(f => !f.builtin));
-    let assigneeId = null;
-    if (ctx.body.assignee_id) {
-      const assignee = getUserRow(db, ctx.body.assignee_id);
-      if (!assignee.active) throw new HttpError(400, 'Нельзя назначить отключённого пользователя');
-      assigneeId = assignee.id;
-    }
+    const assigneeIds = requestedAssignees(ctx.body) || [];
+    checkAssignees(db, pid, assigneeIds);
+    const assigneeId = assigneeIds[0] ?? null;
+    const restricted = ctx.body.visibility === 'restricted';
     const ts = nowISO();
     const dueDate = optionalDate(ctx.body.due_date, 'Срок выполнения');
     const plannedDate = optionalDate(ctx.body.planned_date, 'Планируемая дата завершения');
@@ -991,10 +1116,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
         pid, number, key, title, cleanString(ctx.body.description, 20000), status.id, priority, assigneeId, ctx.user.id,
         startDate, dueDate, plannedDate, actualDate || (done ? todayISO(new Date(ts)) : null), assigneeId ? ts : null, done ? ts : null,
         estimate, spent, JSON.stringify(tags), type, JSON.stringify(custom), pos, ts, ts);
-      if (assigneeId) {
-        db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', project.department_id, assigneeId);
-        db.run("INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,'member')", pid, assigneeId);
-      }
+      saveAssignees(db, project, r.id, assigneeIds);
+      if (restricted) { db.run("UPDATE tasks SET visibility='restricted' WHERE id=?", r.id); saveViewers(db, 'task_viewers', 'task_id', r.id, ctx.body); }
       recordHistory(db, r.id, ctx.user.id, { created: { oldValue: null, newValue: key } }, ts);
       logChange(db, 'task', r.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
       audit(db, ctx.user.id, 'task_create', 'task', r.id, `${key} ${title}`);
@@ -1007,10 +1130,10 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     const rawTask = getTask(db, ctx.params.id);
     // Work on normalized values: tags are stored as JSON text in SQLite and must not be double-encoded on update.
     const task = { ...rawTask, tags: parseJson(rawTask.tags, []) };
-    requireProjectAccess(db, ctx.user, task.project_id);
+    requireTaskAccess(db, ctx.user, task, { write: true });
     const b = ctx.body;
     if (b.base && typeof b.base === 'object') {
-      const conflicts = findEditConflicts(taskOut(rawTask), b.base, b);
+      const conflicts = findEditConflicts(loadTask(db, rawTask), b.base, b);
       if (conflicts.length) throw new HttpError(409, 'Задачу уже изменил другой пользователь', { conflicts });
     }
     const ts = nowISO();
@@ -1054,18 +1177,24 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       if (typeField && !typeOpts.some(o => o.value === b.type)) throw new HttpError(400, 'Некорректный тип задачи');
       if (typeField) setChange('type', b.type);
     }
-    if (b.assignee_id !== undefined) {
-      let newAssignee = null;
-      if (b.assignee_id) {
-        const u = getUserRow(db, b.assignee_id);
-        if (!u.active) throw new HttpError(400, 'Пользователь отключён');
-        newAssignee = u.id;
-      }
-      if (task.assignee_id !== newAssignee) {
-        setChange('assignee_id', newAssignee);
-        next.assigned_at = newAssignee ? ts : null;
+    const oldAssignees = assigneesOf(db, task.id);
+    let newAssignees = requestedAssignees(b, oldAssignees);
+    if (newAssignees && normalized(newAssignees) === normalized(oldAssignees)) newAssignees = undefined;
+    if (newAssignees) {
+      checkAssignees(db, task.project_id, newAssignees.filter(id => !oldAssignees.includes(id)));
+      next.assignee_id = newAssignees[0] ?? null;
+      // Один исполнитель записывается в историю в прежнем виде: его понимают и старые версии.
+      if (oldAssignees.length <= 1 && newAssignees.length <= 1) changes.assignee_id = { oldValue: task.assignee_id, newValue: next.assignee_id };
+      else changes.assignee_ids = { oldValue: oldAssignees, newValue: newAssignees };
+      if (!newAssignees.some(id => oldAssignees.includes(id))) {
+        next.assigned_at = newAssignees.length ? ts : null;
         changes.assigned_at = { oldValue: task.assigned_at, newValue: next.assigned_at };
       }
+    }
+    if (hasVisibility(b)) {
+      if (task.reporter_id !== ctx.user.id && !canManageProject(db, ctx.user, task.project_id)) throw new HttpError(403, 'Видимость задачи меняют её автор, руководитель проекта и администратор');
+      if (b.visibility !== undefined) next.visibility = b.visibility === 'restricted' ? 'restricted' : 'project';
+      changes.visibility = { oldValue: task.visibility, newValue: next.visibility };
     }
     const dateFields = [['start_date', 'Планируемое начало'], ['due_date', 'Срок выполнения'], ['planned_date', 'Планируемая дата завершения'], ['actual_date', 'Фактическая дата']];
     for (const [field, label] of dateFields) {
@@ -1110,11 +1239,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     if (Object.keys(changes).length === 0) return { ok: true, unchanged: true };
     next.updated_at = ts;
     db.tx(() => {
-      if (changes.assignee_id && next.assignee_id) {
-        const project = db.get('SELECT department_id FROM projects WHERE id=?', task.project_id);
-        db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', project.department_id, next.assignee_id);
-        db.run("INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,'member')", task.project_id, next.assignee_id);
-      }
+      if (newAssignees) saveAssignees(db, getProject(db, task.project_id), task.id, newAssignees);
+      if (changes.visibility) { db.run('UPDATE tasks SET visibility=? WHERE id=?', next.visibility, task.id); saveViewers(db, 'task_viewers', 'task_id', task.id, b); }
       db.run(`UPDATE tasks SET title=?,description=?,status_id=?,priority=?,assignee_id=?,start_date=?,due_date=?,planned_date=?,actual_date=?,assigned_at=?,completed_at=?,estimate_minutes=?,spent_minutes=?,tags=?,type=?,custom_json=?,position=?,parent_id=?,archived=?,updated_at=? WHERE id=?`,
         next.title, next.description, next.status_id, next.priority, next.assignee_id, next.start_date, next.due_date, next.planned_date, next.actual_date,
         next.assigned_at, next.completed_at, next.estimate_minutes, next.spent_minutes, JSON.stringify(next.tags), next.type, next.custom_json, next.position, next.parent_id, next.archived, ts, task.id);
@@ -1128,7 +1254,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
 
   add('DELETE', '/api/tasks/:id', (ctx) => {
     const task = getTask(db, ctx.params.id);
-    requireProjectAccess(db, ctx.user, task.project_id);
+    requireTaskAccess(db, ctx.user, task, { write: true });
     if (!isAdmin(ctx.user) && !canManageProject(db, ctx.user, task.project_id) && task.reporter_id !== ctx.user.id) {
       throw new HttpError(403, 'Удалить задачу может её автор, руководитель проекта или администратор');
     }
@@ -1143,13 +1269,13 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
 
   add('GET', '/api/tasks/:id/history', (ctx) => {
     const task = getTask(db, ctx.params.id);
-    requireProjectAccess(db, ctx.user, task.project_id);
+    requireTaskAccess(db, ctx.user, task);
     return { history: db.all('SELECT * FROM task_history WHERE task_id=? ORDER BY created_at DESC, id DESC', task.id) };
   });
 
   add('POST', '/api/tasks/:id/comments', (ctx) => {
     const task = getTask(db, ctx.params.id);
-    requireProjectAccess(db, ctx.user, task.project_id);
+    requireTaskAccess(db, ctx.user, task, { write: true });
     const body = requireString(ctx.body.body, 'Комментарий', { max: 10000 });
     const ts = nowISO();
     const r = db.run('INSERT INTO comments (task_id,user_id,body,created_at,updated_at) VALUES (?,?,?,?,?)', task.id, ctx.user.id, body, ts, ts);
@@ -1164,7 +1290,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     const c = db.get('SELECT * FROM comments WHERE id=?', parseId(ctx.params.id));
     if (!c) throw new HttpError(404, 'Комментарий не найден');
     const task = getTask(db, c.task_id);
-    requireProjectAccess(db, ctx.user, task.project_id);
+    requireTaskAccess(db, ctx.user, task, { write: true });
     if (c.user_id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Можно удалить только свой комментарий');
     db.run('DELETE FROM comments WHERE id=?', c.id);
     const ts = nowISO();
@@ -1303,12 +1429,17 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
   });
 
   // ---------- notes / events ----------
+  const saveNoteVisibility = (id, b) => {
+    if (b.visibility !== undefined) db.run('UPDATE notes SET visibility=? WHERE id=?', ['shared', 'all'].includes(b.visibility) ? b.visibility : 'private', id);
+    saveViewers(db, 'note_viewers', 'note_id', id, b);
+  };
   add('POST', '/api/notes', (ctx) => {
     const title = requireString(ctx.body.title, 'Заголовок заметки', { max: 200 });
     const ts = nowISO();
     const taskId = noteTaskId(db, ctx.user, ctx.body.task_id);
     const r = db.run('INSERT INTO notes (user_id,task_id,title,body,color,pinned,event_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
       ctx.user.id, taskId, title, cleanString(ctx.body.body, 30000), sanitizeColor(ctx.body.color, '#fef3c7'), boolInt(ctx.body.pinned), optionalDate(ctx.body.event_at, 'Дата заметки'), ts, ts);
+    saveNoteVisibility(r.id, ctx.body);
     logChange(db, 'note', r.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
     audit(db, ctx.user.id, 'note_create', 'note', r.id, '', ts);
     return { id: r.id };
@@ -1325,6 +1456,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       b.pinned !== undefined ? boolInt(b.pinned) : n.pinned,
       b.event_at !== undefined ? optionalDate(b.event_at, 'Дата заметки') : n.event_at,
       b.task_id !== undefined ? (Number(b.task_id) === n.task_id ? n.task_id : noteTaskId(db, ctx.user, b.task_id)) : n.task_id, ts, n.id);
+    saveNoteVisibility(n.id, b);
     logChange(db, 'note', n.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
     audit(db, ctx.user.id, 'note_update', 'note', n.id, '', ts);
     return { ok: true };
@@ -1403,7 +1535,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
         userId = ctx.user.id;
       }
       ctx.deviceId = cleanString(req.headers['x-device-id'] || '', 100) || null;
-      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) ctx.body = await readBody(req, route.maxBytes);
+      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) ctx.body = await readBody(req, route.maxBytes, route.raw);
       if (ctx.body === null || typeof ctx.body !== 'object' || Array.isArray(ctx.body)) throw new HttpError(400, 'Ожидается JSON-объект');
       const result = await actorContext.run({ adminId: ctx.user?.impersonated_by || null }, () => route.handler(ctx));
       const ms = Date.now() - started;
@@ -1429,11 +1561,12 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
 function resDownload(res, buffer, filename, contentType) {
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Content-Disposition': `attachment; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"`,
+    'Content-Disposition': `attachment; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`,
+    'X-Content-Type-Options': 'nosniff',
     'Content-Length': buffer.length,
     'Cache-Control': 'no-store',
   });
   res.end(buffer);
 }
 
-export { resDownload, sanitizeColor, parseId, getTask, taskOut, normalized, MAX_SYNC_BODY };
+export { resDownload, sanitizeColor, parseId, getProject, getTask, getUserRow, loadTask, normalized, MAX_FILE, MAX_SYNC_BODY };

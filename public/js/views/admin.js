@@ -8,6 +8,9 @@
     user_create: 'Создание пользователя', user_update: 'Изменение пользователя', user_delete: 'Удаление пользователя', impersonate_start: 'Режим бога: вход', impersonate_end: 'Режим бога: выход', logout: 'Выход из системы', login_blocked: 'Вход заблокирован: перебор',
     department_create: 'Создание отдела', department_update: 'Изменение отдела', department_delete: 'Удаление отдела', department_member_add: 'В отдел добавлен сотрудник', department_member_remove: 'Из отдела исключён сотрудник',
     project_create: 'Создание проекта', project_update: 'Изменение проекта', project_delete: 'Удаление проекта', project_member_add: 'Участник проекта', project_member_remove: 'Исключён из проекта',
+    project_group_add: 'Группа добавлена в проект', project_group_remove: 'Группа убрана из проекта', group_create: 'Создание группы', group_update: 'Изменение группы', group_delete: 'Удаление группы',
+    profile_update: 'Изменение профиля', personal_view: 'Просмотр личных данных', personal_update: 'Изменение личных данных', personal_access: 'Доступ к личным данным', attachment_create: 'Добавлен файл', attachment_delete: 'Удалён файл',
+    feedback_create: 'Новое обращение', feedback_update: 'Изменение обращения', feedback_done: 'Обращение выполнено', feedback_reopen: 'Обращение возвращено', feedback_delete: 'Удаление обращения', feedback_comment: 'Комментарий к обращению',
     task_create: 'Создание задачи', task_update: 'Изменение задачи', comment_create: 'Новый комментарий', comment_delete: 'Удаление комментария', task_delete: 'Удаление задачи', status_create: 'Новый статус', status_update: 'Изменение статуса', status_delete: 'Удаление статуса',
     field_create: 'Новое поле', field_update: 'Изменение поля', field_delete: 'Удаление поля', board_create: 'Новая доска', board_update: 'Изменение доски', board_delete: 'Удаление доски', sprint_create: 'Новый спринт', sprint_delete: 'Удаление спринта',
     dashboard_create: 'Новая панель', dashboard_update: 'Изменение панели', dashboard_delete: 'Удаление панели', report_create: 'Новый отчёт', report_update: 'Изменение отчёта', report_delete: 'Удаление отчёта',
@@ -27,7 +30,7 @@
         <div><div class="hello" style="color:#d4bde9">Режим администратора · полный контроль</div><h1 style="font-size:21px;margin:4px 0 7px">Вся организация как на ладони</h1><p style="font-size:12.5px">${counts ? `${counts.users} пользователей · ${counts.projects} проектов · ${counts.tasks} задач · ${counts.notes} заметок` : 'Загружаем показатели…'} Администратор видит все данные независимо от участия в проектах, может подключаться к любому пользователю и управлять его действиями.</p></div>
         <div class="hero-actions"><button class="btn btn-glass" data-admin-open-tasks>${OB.icon('tasks', 15)} Все задачи</button><button class="btn btn-glass" data-admin-open-projects>${OB.icon('folder', 15)} Все проекты</button></div>
       </div>
-      <div class="admin-tabs"><button class="admin-tab ${state.tab === 'users' ? 'active' : ''}" data-admin-tab="users">${OB.icon('users', 15)} Пользователи</button><button class="admin-tab ${state.tab === 'audit' ? 'active' : ''}" data-admin-tab="audit">${OB.icon('history', 15)} Журнал действий</button><button class="admin-tab ${state.tab === 'system' ? 'active' : ''}" data-admin-tab="system">${OB.icon('database', 15)} Система и резервные копии</button></div>
+      <div class="admin-tabs"><button class="admin-tab ${state.tab === 'users' ? 'active' : ''}" data-admin-tab="users">${OB.icon('users', 15)} Пользователи</button><button class="admin-tab ${state.tab === 'groups' ? 'active' : ''}" data-admin-tab="groups">${OB.icon('layers', 15)} Группы</button><button class="admin-tab ${state.tab === 'audit' ? 'active' : ''}" data-admin-tab="audit">${OB.icon('history', 15)} Журнал действий</button><button class="admin-tab ${state.tab === 'system' ? 'active' : ''}" data-admin-tab="system">${OB.icon('database', 15)} Система и резервные копии</button></div>
       <div data-admin-body></div>`;
 
     root.querySelectorAll('[data-admin-tab]').forEach(b => b.onclick = () => { state.tab = b.dataset.adminTab; render(root); });
@@ -36,6 +39,7 @@
     root.querySelector('[data-admin-open-projects]').onclick = () => { location.hash = '#/projects'; };
     const body = root.querySelector('[data-admin-body]');
     if (state.tab === 'users') renderUsers(root, body);
+    else if (state.tab === 'groups') renderGroups(root, body);
     else if (state.tab === 'audit') renderAudit(root, body);
     else renderSystem(root, body);
   }
@@ -44,15 +48,16 @@
     const users = OB.state.users;
     body.innerHTML = `<div class="row between mb-12"><div><div class="section-title">Учётные записи</div><div class="muted small mt-4">Создавайте сотрудников, назначайте роли, сбрасывайте пароли и входите от имени пользователя для проверки его рабочего места.</div></div><button class="btn btn-primary" data-add-user>${OB.icon('plus', 15)} Новый пользователь</button></div>
       <div class="table-wrap"><div class="table-scroll"><table class="data-table"><thead><tr><th>Пользователь</th><th>Логин</th><th>Роль</th><th>Статус</th><th>Создан</th><th style="text-align:right">Действия</th></tr></thead><tbody>${users.map(u => `<tr>
-        <td><span class="row gap-8">${OB.avatar(u)}<div><div class="strong">${OB.esc(u.display_name)}${u.id === OB.me().id ? ' <span class="badge badge-primary" style="font-size:9px;padding:1px 5px">это вы</span>' : ''}</div><div class="muted small">${OB.esc(u.email || '—')}</div></div></span></td>
+        <td><span class="row gap-8">${OB.avatar(u)}<div><div class="strong">${OB.esc([u.display_name, u.middle_name].filter(Boolean).join(' · '))}${u.id === OB.me().id ? ' <span class="badge badge-primary" style="font-size:9px;padding:1px 5px">это вы</span>' : ''}</div><div class="muted small">${OB.esc(u.email || '—')}</div></div></span></td>
         <td><code style="font-size:11.5px">@${OB.esc(u.username)}</code></td>
         <td><span class="badge ${u.role === 'admin' ? 'badge-primary' : u.role === 'manager' ? 'badge-teal' : 'badge-neutral'}">${OB.roleLabel(u.role)}</span></td>
         <td><span class="badge ${u.active ? 'badge-success' : 'badge-neutral'}"><span class="dot"></span>${u.active ? 'Активен' : 'Отключён'}</span></td>
         <td class="muted small nowrap">${u.created_at ? OB.fmtDate(u.created_at.slice(0, 10), { year: true }) : '—'}</td>
-        <td><div class="row gap-4" style="justify-content:flex-end"><button class="btn btn-sm" data-edit-user="${u.id}">${OB.icon('edit', 13)} Изменить</button>${u.active && u.id !== OB.me().id ? `<button class="btn btn-sm btn-soft" data-impersonate="${u.id}" title="Войти от имени пользователя (режим бога)">${OB.icon('user', 13)} Войти как</button>` : ''}</div></td>
+        <td><div class="row gap-4" style="justify-content:flex-end"><button class="btn btn-sm" data-personal="${u.id}">Личные данные</button><button class="btn btn-sm" data-edit-user="${u.id}">${OB.icon('edit', 13)} Изменить</button>${u.active && u.id !== OB.me().id ? `<button class="btn btn-sm btn-soft" data-impersonate="${u.id}" title="Войти от имени пользователя (режим бога)">${OB.icon('user', 13)} Войти как</button>` : ''}</div></td>
       </tr>`).join('')}</tbody></table></div></div>
       <div class="alert alert-info mt-16">${OB.icon('info', 17)}<div><b>«Войти как»</b> — администратор получает сеанс выбранного пользователя и видит интерфейс его глазами для диагностики прав и настроек. Вверху появится фиолетовая плашка режима бога с кнопкой возврата. Действия в этом режиме выполняются от имени пользователя, а сам факт входа записывается в журнал.</div></div>`;
     body.querySelector('[data-add-user]').onclick = () => openUserEditor(null, root);
+    body.querySelectorAll('[data-personal]').forEach(b => b.onclick = () => OB.openPersonal(Number(b.dataset.personal)));
     body.querySelectorAll('[data-edit-user]').forEach(b => b.onclick = () => openUserEditor(Number(b.dataset.editUser), root));
     body.querySelectorAll('[data-impersonate]').forEach(b => b.onclick = async () => {
       const u = OB.user(Number(b.dataset.impersonate));
@@ -67,6 +72,38 @@
     });
   }
 
+  function renderGroups(root, body) {
+    const groups = OB.state.user_groups;
+    body.innerHTML = `<div class="row between mb-12 wrap"><div><div class="section-title">Группы пользователей</div><div class="muted small mt-4">Группу добавляют в проект целиком, и все её участники получают роль группы. Если у человека несколько ролей, действует самая сильная.</div></div><button class="btn btn-primary" data-add-group>${OB.icon('plus', 15)} Новая группа</button></div>
+      ${groups.length ? `<div class="card card-pad">${groups.map(g => { const people = OB.groupUserIds(g.id).map(OB.user).filter(Boolean), n = OB.state.project_groups.filter(p => p.group_id === g.id).length; return `<div class="member-row"><span class="dot-lg" style="background:${OB.esc(g.color)}"></span><div class="grow"><div class="strong">${OB.esc(g.name)}</div><div class="muted small">${OB.projectRoleLabel(g.role)} · ${people.length} чел. · ${n} ${OB.plural(n, 'проект', 'проекта', 'проектов')}${g.description ? ' · ' + OB.esc(g.description) : ''}</div></div><span class="avatar-stack">${people.slice(0, 5).map(u => OB.avatar(u, 'sm')).join('')}</span><button class="btn btn-sm" data-edit-group="${g.id}">${OB.icon('edit', 13)} Изменить</button></div>`; }).join('')}</div>` : OB.emptyState('users', 'Групп пока нет', 'Создайте группу, добавьте в неё сотрудников и подключите к проектам.')}`;
+    body.querySelector('[data-add-group]').onclick = () => openGroupEditor(null, root);
+    body.querySelectorAll('[data-edit-group]').forEach(b => b.onclick = () => openGroupEditor(OB.group(b.dataset.editGroup), root));
+  }
+
+  function openGroupEditor(g, root) {
+    OB.openModal({
+      title: g ? 'Изменить группу' : 'Новая группа', size: 'lg',
+      body: `<div class="form-grid"><div class="field"><label>Название <span class="req">*</span></label><input class="input" data-g-name maxlength="120" value="${OB.esc(g ? g.name : '')}" placeholder="Например, Бухгалтерия"></div>
+        <div class="field"><label>Роль участников в проектах</label><select class="select" data-g-role>${OB.optionsHTML(OB.PROJECT_ROLES, g ? g.role : 'member')}</select></div>
+        <div class="field span-2"><label>Описание</label><input class="input" data-g-desc maxlength="1000" value="${OB.esc(g ? g.description : '')}"></div>
+        <div class="field span-2"><label>Участники</label>${OB.pickerHTML('group-members', OB.userItems(OB.state.users.filter(u => u.active || (g && OB.groupUserIds(g.id).includes(u.id)))), g ? OB.groupUserIds(g.id) : [], { empty: 'Никто не выбран' })}</div>
+        <div class="field span-2"><label>Цвет</label>${OB.paletteHTML('group-color', g ? g.color : '#6366f1')}</div></div>
+        <div class="modal-foot modal-foot-inline">${g ? `<button class="btn btn-danger-soft left" data-g-delete>${OB.icon('trash', 14)} Удалить группу</button>` : ''}<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-g-save>${OB.icon('save', 15)} Сохранить</button></div>`,
+      onMount(el, close) {
+        const done = async (text) => { await OB.refresh(); close(); OB.success(text); render(root); };
+        el.querySelector('[data-g-save]').onclick = async () => {
+          const body = { name: el.querySelector('[data-g-name]').value.trim(), description: el.querySelector('[data-g-desc]').value, role: el.querySelector('[data-g-role]').value, color: OB.readPalette(el, 'group-color'), member_ids: OB.readPicker(el, 'group-members') };
+          if (!body.name) { OB.toast('Укажите название группы', 'error'); return; }
+          try { if (g) await OB.api('PATCH', '/api/groups/' + g.id, body); else await OB.api('POST', '/api/groups', body); await done(g ? 'Группа обновлена' : 'Группа создана'); } catch (e) { OB.error(e); }
+        };
+        el.querySelector('[data-g-delete]')?.addEventListener('click', async () => {
+          if (!await OB.confirm({ title: 'Удалить группу?', html: `Участники группы <b>${OB.esc(g.name)}</b> потеряют доступ к проектам, задачам и заметкам, открытым для неё. Учётные записи останутся.`, confirmText: 'Удалить группу' })) return;
+          try { await OB.api('DELETE', '/api/groups/' + g.id); await done('Группа удалена'); } catch (e) { OB.error(e); }
+        });
+      },
+    });
+  }
+
   function openUserEditor(userId, root) {
     const u = userId ? OB.user(userId) : null;
     const ref = OB.openModal({
@@ -74,18 +111,21 @@
       body: `<div class="form-grid">
         <div class="field"><label>Логин <span class="req">*</span></label><input class="input" data-u-username value="${OB.esc(u ? u.username : '')}" placeholder="ivanov" maxlength="40" ${u ? '' : 'autocomplete="off"'}><span class="hint">Латинские буквы, цифры, точка, дефис, подчёркивание.</span></div>
         <div class="field"><label>Отображаемое имя <span class="req">*</span></label><input class="input" data-u-name value="${OB.esc(u ? u.display_name : '')}" placeholder="Иван Иванов" maxlength="80"></div>
-        <div class="field"><label>Роль</label><select class="select" data-u-role>${OB.optionsHTML([{ value: 'member', label: 'Сотрудник — задачи в своих проектах' }, { value: 'manager', label: 'Руководитель — создаёт проекты и управляет ими' }, { value: 'admin', label: 'Администратор — режим бога' }], u ? u.role : 'member')}</select></div>
+        <div class="field"><label>Отчество</label><input class="input" data-u-middle value="${OB.esc(u ? u.middle_name || '' : '')}" placeholder="Иванович" maxlength="80"></div>
+        <div class="field"><label>Роль</label><select class="select" data-u-role>${OB.optionsHTML([{ value: 'reader', label: 'Читатель — только просмотр там, куда добавлен' }, { value: 'member', label: 'Сотрудник — задачи в своих проектах' }, { value: 'manager', label: 'Руководитель — создаёт проекты и управляет ими' }, { value: 'admin', label: 'Администратор — режим бога' }], u ? u.role : 'member')}</select></div>
         <div class="field"><label>Email (необязательно)</label><input class="input" type="email" data-u-email value="${OB.esc(u ? u.email : '')}" placeholder="name@company.local"></div>
         <div class="field"><label>${u ? 'Новый пароль (оставьте пустым, чтобы не менять)' : 'Пароль'} ${u ? '' : '<span class="req">*</span>'}</label><input class="input" type="password" data-u-password autocomplete="new-password" placeholder="Не менее 8 символов"><span class="hint">${u ? 'После сброса пароля все сеансы пользователя будут завершены.' : 'Минимум 8 символов. Пароль хранится только в виде scrypt-хэша.'}</span></div>
-        <div class="field"><label>Цвет аватара</label><input type="color" class="input" data-u-color value="${OB.esc(u ? u.color : '#6366f1')}" style="padding:3px;height:38px"></div>
-        <div class="field"><label>Доступ</label><label class="checkbox" style="height:38px"><input type="checkbox" data-u-active ${!u || u.active ? 'checked' : ''} ${u && u.id === OB.me().id ? 'disabled' : ''}><span>Учётная запись активна</span></label></div>
+        <div class="field"><label>Цвет значка</label>${OB.paletteHTML('user-color', u ? u.color : '#6366f1')}</div>
+        <div class="field"><label>Изображение вместо инициалов</label>${OB.avatarFieldHTML(u ? u.avatar : '')}</div>
+        <div class="field"><label>Доступ</label><label class="checkbox" style="height:38px"><input type="checkbox" data-u-active ${!u || u.active ? 'checked' : ''} ${u && u.id === OB.me().id ? 'disabled' : ''}><span>Учётная запись активна</span></label><label class="checkbox"><input type="checkbox" data-u-personal ${u && u.personal_viewer ? 'checked' : ''}><span>Может просматривать личные данные всех сотрудников</span></label></div>
         </div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)">${u && u.id !== OB.me().id ? `<button class="btn btn-danger-soft left" data-u-delete>${OB.icon('trash', 14)} Удалить пользователя</button>` : ''}<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-u-save>${OB.icon('save', 15)} Сохранить</button></div>`,
       onMount(el, close) {
+        OB.bindAvatarField(el);
         el.querySelector('[data-u-save]').onclick = async () => {
           const username = el.querySelector('[data-u-username]').value.trim().toLowerCase(); const display_name = el.querySelector('[data-u-name]').value.trim(); const password = el.querySelector('[data-u-password]').value;
           if (!display_name) { OB.toast('Укажите отображаемое имя', 'error'); return; }
-          const body = { username, display_name, role: el.querySelector('[data-u-role]').value, email: el.querySelector('[data-u-email]').value.trim(), color: el.querySelector('[data-u-color]').value, active: el.querySelector('[data-u-active]').checked };
+          const body = { username, display_name, role: el.querySelector('[data-u-role]').value, email: el.querySelector('[data-u-email]').value.trim(), color: OB.readPalette(el, 'user-color'), avatar: OB.readAvatar(el), middle_name: el.querySelector('[data-u-middle]').value.trim(), personal_viewer: el.querySelector('[data-u-personal]').checked, active: el.querySelector('[data-u-active]').checked };
           if (password) body.password = password;
           try { if (u) await OB.api('PATCH', '/api/users/' + u.id, body); else await OB.api('POST', '/api/users', body); await OB.refresh(); close(); OB.success(u ? 'Пользователь обновлён' : 'Пользователь создан'); render(root); } catch (e) { OB.error(e); }
         };

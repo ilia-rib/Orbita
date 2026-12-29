@@ -25,7 +25,7 @@
     const c = state.config; const f = c.filters || {};
     let list = OB.state.tasks.filter(t => !t.archived);
     if (c.project_id) list = list.filter(t => t.project_id === Number(c.project_id));
-    if (f.assignee_id) list = list.filter(t => t.assignee_id === Number(f.assignee_id));
+    if (f.assignee_id) list = list.filter(t => OB.isAssignee(t, f.assignee_id));
     if (f.priority) list = list.filter(t => t.priority === f.priority);
     if (f.date_from) list = list.filter(t => t.due_date && t.due_date >= f.date_from);
     if (f.date_to) list = list.filter(t => t.due_date && t.due_date <= f.date_to);
@@ -38,9 +38,14 @@
     return 1;
   }
   function fmtMetric(v, metric) { return metric === 'count' ? `${Math.round(v)} ${OB.plural(Math.round(v), 'задача', 'задачи', 'задач')}` : `${(Math.round(v * 10) / 10).toLocaleString('ru-RU')} ч`; }
+  /** Задача с несколькими исполнителями учитывается у каждого. */
+  function groupInfos(t, groupBy) {
+    const users = groupBy === 'assignee' ? OB.assignees(t) : [];
+    return users.length ? users.map(u => ({ key: 'u' + u.id, label: u.display_name, color: u.color || '#6366f1' })) : [groupInfo(t, groupBy)];
+  }
   function groupInfo(t, groupBy) {
     if (groupBy === 'status') { const s = OB.status(t.status_id); return { key: 's' + t.status_id, label: s ? s.name : 'Без статуса', color: s ? s.color : '#94a3b8' }; }
-    if (groupBy === 'assignee') { const u = OB.user(t.assignee_id); return u ? { key: 'u' + u.id, label: u.display_name, color: u.color || '#6366f1' } : { key: 'none', label: 'Без исполнителя', color: '#94a3b8' }; }
+    if (groupBy === 'assignee') return { key: 'none', label: 'Без исполнителя', color: '#94a3b8' };
     if (groupBy === 'priority') { const m = OB.PRIORITIES[t.priority] || OB.PRIORITIES.normal; return { key: t.priority, label: m.label, color: m.color }; }
     if (groupBy === 'project') { const p = OB.project(t.project_id); return p ? { key: 'p' + p.id, label: p.name, color: p.color || '#6366f1' } : { key: 'none', label: 'Без проекта', color: '#94a3b8' }; }
     if (groupBy === 'type') {
@@ -52,8 +57,7 @@
   }
   function aggregate(tasks) {
     const c = state.config; const map = new Map();
-    for (const t of tasks) {
-      const info = groupInfo(t, c.group_by || 'status');
+    for (const t of tasks) for (const info of groupInfos(t, c.group_by || 'status')) {
       let g = map.get(info.key); if (!g) { g = { ...info, value: 0, count: 0, done: 0, overdue: 0, estimate: 0, spent: 0, auto: 0 }; map.set(info.key, g); }
       g.value += metricValue(t, c.metric || 'count'); g.count++; if (OB.isDone(t)) g.done++; if (OB.isOverdue(t)) g.overdue++;
       g.estimate += (Number(t.estimate_minutes) || 0) / 60; g.spent += (Number(t.spent_minutes) || 0) / 60; g.auto += (Number(t.auto_elapsed_minutes) || 0) / 60;
@@ -157,7 +161,7 @@
       return `<div class="chart-bars-vertical">${groups.map(g => `<div class="chart-vcol"><div class="chart-vbar-wrap"><div class="chart-vbar" style="height:${Math.max(3, Math.round(g.value / max * 180))}px;background:linear-gradient(180deg, ${OB.esc(g.color)}, ${OB.esc(g.color)}cc)"><span class="v">${OB.esc(fmtMetric(g.value, c.metric))}</span></div></div><div class="chart-vlabel" title="${OB.esc(g.label)}">${OB.esc(g.label)}</div></div>`).join('')}</div>`;
     }
     const total = groups.reduce((s, g) => s + g.value, 0);
-    return `<div class="donut-wrap" style="justify-content:flex-start;padding:12px 4px">${OB.donut(groups.map(g => ({ label: g.label, value: g.value, color: g.color })), { total: c.metric === 'count' ? groups.reduce((s, g) => s + g.count, 0) : Math.round(total * 100) / 100, label: c.metric === 'count' ? 'задач' : 'ч', size: 174 })}<div class="legend" style="flex:1;min-width:190px">${groups.map(g => `<div class="legend-item"><span class="dot" style="background:${OB.esc(g.color)}"></span><span style="flex:1">${OB.esc(g.label)}</span><span class="n">${OB.esc(fmtMetric(g.value, c.metric))}${c.metric !== 'count' && total ? ` · ${Math.round(g.value / total * 100)}%` : ''}</span></div>`).join('')}</div></div>`;
+    return `<div class="donut-wrap" style="justify-content:flex-start;padding:12px 4px">${OB.donut(groups.map(g => ({ label: g.label, value: g.value, color: g.color })), { total: c.metric === 'count' ? getTasks().length : Math.round(total * 100) / 100, label: c.metric === 'count' ? 'задач' : 'ч', size: 174 })}<div class="legend" style="flex:1;min-width:190px">${groups.map(g => `<div class="legend-item"><span class="dot" style="background:${OB.esc(g.color)}"></span><span style="flex:1">${OB.esc(g.label)}</span><span class="n">${OB.esc(fmtMetric(g.value, c.metric))}${c.metric !== 'count' && total ? ` · ${Math.round(g.value / total * 100)}%` : ''}</span></div>`).join('')}</div></div>`;
   }
 
   function renderTable(groups, c) {

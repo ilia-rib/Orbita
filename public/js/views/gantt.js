@@ -31,14 +31,15 @@
     const timelineWidth = totalDays * dw;
     const todayOffset = dayIndex(todayStr, minDate);
 
+    const editable = OB.canEdit(pid);
     const bgCells = `<div class="gantt-row-bg" style="width:${timelineWidth}px">${days.map(d => `<div class="gantt-day-bg ${d.weekend ? 'weekend' : ''}" style="width:${dw}px"></div>`).join('')}</div>`;
     const rows = scheduled.map(({ t, s, e }) => {
       const startIdx = dayIndex(s, minDate), endIdx = dayIndex(e, minDate); const width = Math.max(dw, (endIdx - startIdx + 1) * dw);
-      const u = OB.user(t.assignee_id); const done = OB.isDone(t); const overdue = OB.isOverdue(t);
+      const done = OB.isDone(t); const overdue = OB.isOverdue(t);
       const elapsed = Math.max(0, Math.min(1, (todayOffset - startIdx + 1) / Math.max(1, endIdx - startIdx + 1)));
       const prog = done ? 100 : Math.round(elapsed * 100);
       return `<div class="gantt-row" data-gantt-row="${t.id}">
-        <div class="gantt-label" data-gantt-label="${t.id}"><span class="key">${OB.esc(t.key)}</span><span class="nm">${OB.esc(t.title)}</span>${u ? `<span class="av">${OB.avatar(u, 'sm')}</span>` : ''}</div>
+        <div class="gantt-label" data-gantt-label="${t.id}"><span class="key">${OB.esc(t.key)}</span><span class="nm">${OB.esc(t.title)}</span><span class="av">${OB.assigneesHTML(t, { max: 2 })}</span></div>
         <div class="gantt-timeline" style="width:${timelineWidth}px">${bgCells}
           <div class="gantt-bar ${done ? 'done' : overdue ? 'overdue' : ''}" data-bar-id="${t.id}" data-start="${s}" data-end="${e}" style="left:${startIdx * dw + 2}px;width:${Math.max(10, width - 4)}px" title="${OB.esc(t.title)} · ${OB.fmtDate(s, { year: true })} — ${OB.fmtDate(e, { year: true })}">
             <span class="gantt-progress" style="width:${prog}%"></span><span class="handle left" data-handle="left"></span><span class="bar-label">${OB.esc(t.title)}</span><span class="handle right" data-handle="right"></span>
@@ -49,7 +50,7 @@
 
     root.innerHTML = `
       <div class="page-head"><div><h1>Диаграмма Ганта</h1><div class="desc">Планируйте сроки на одной шкале. Перетаскивайте полосу, чтобы сдвинуть задачу, или тяните за её края, чтобы изменить начало и окончание.</div></div>
-        <div class="page-actions"><button class="btn btn-primary" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button></div></div>
+        <div class="page-actions">${editable ? `<button class="btn btn-primary" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button>` : ''}</div></div>
       <div class="gantt-toolbar">
         <select class="select" data-role="gantt-project" style="min-width:230px">${OB.projectOptions(pid)}</select>
         <div class="segmented"><button class="${dw === 24 ? 'active' : ''}" data-zoom="24">Компактно</button><button class="${dw === 34 ? 'active' : ''}" data-zoom="34">Стандарт</button><button class="${dw === 54 ? 'active' : ''}" data-zoom="54">Крупно</button></div>
@@ -63,7 +64,7 @@
       </div></div></div>
       <div class="gantt-legend"><span><i style="background:#6565e0"></i> В работе</span><span><i style="background:#16a399"></i> Выполнено</span><span><i style="background:#e25c5c"></i> Просрочено</span><span><i style="background:#ef4444;width:2px;height:12px;border-radius:0"></i> Сегодня</span><span>Подсказка: полосу можно двигать, края — растягивать; точные даты также редактируются в карточке задачи.</span></div>`
       : OB.emptyState('gantt', scheduled.length ? 'Нет задач для отображения' : (state.showDone && all.length ? 'Нет задач с датами' : 'Пока нечего планировать'), 'Чтобы задача появилась на диаграмме Ганта, укажите «Планируемое начало» и/или «Срок выполнения». Без дат задачи собраны в списке ниже.', `<button class="btn btn-primary mt-8" data-action="new-task">${OB.icon('plus', 15)} Создать задачу</button>`)}
-      ${unscheduled.length ? `<div class="gantt-unscheduled"><div class="section-title mb-8">Задачи без дат <span class="pill-count">${unscheduled.length}</span></div><div class="card card-pad" style="padding:8px 16px">${unscheduled.map(t => `<div class="compact-task" data-task-id="${t.id}"><div class="info"><div class="name">${OB.esc(t.key)} · ${OB.esc(t.title)}</div><div class="meta">${OB.statusChip(OB.status(t.status_id))}${t.assignee_id && OB.user(t.assignee_id) ? `<span>${OB.esc(OB.user(t.assignee_id).display_name)}</span>` : ''}</div></div><button class="btn btn-sm" data-plan-task="${t.id}">${OB.icon('calendar', 13)} Назначить даты</button></div>`).join('')}</div></div>` : ''}`;
+      ${unscheduled.length ? `<div class="gantt-unscheduled"><div class="section-title mb-8">Задачи без дат <span class="pill-count">${unscheduled.length}</span></div><div class="card card-pad" style="padding:8px 16px">${unscheduled.map(t => `<div class="compact-task" data-task-id="${t.id}"><div class="info"><div class="name">${OB.esc(t.key)} · ${OB.esc(t.title)}</div><div class="meta">${OB.statusChip(OB.status(t.status_id))}${OB.assigneeNames(t) ? `<span>${OB.esc(OB.assigneeNames(t))}</span>` : ''}</div></div><button class="btn btn-sm" data-plan-task="${t.id}">${OB.icon('calendar', 13)} Назначить даты</button></div>`).join('')}</div></div>` : ''}`;
 
     root.querySelector('[data-role="gantt-project"]').onchange = (e) => { state.projectId = Number(e.target.value); state.scrollLeft = null; location.hash = '#/gantt?project=' + e.target.value; };
     root.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { state.zoom = Number(b.dataset.zoom); render(root, { query: { project: String(pid) } }); });
@@ -84,7 +85,7 @@
   function attachBarDrag(bar, root, pid) {
     let drag = null;
     bar.addEventListener('pointerdown', (e) => {
-      if (e.button !== undefined && e.button !== 0) return;
+      if ((e.button !== undefined && e.button !== 0) || !OB.canEdit(pid)) return;
       e.preventDefault(); e.stopPropagation();
       const handle = e.target.closest('[data-handle]');
       drag = { mode: handle ? handle.dataset.handle : 'move', startX: e.clientX, origStart: bar.dataset.start, origEnd: bar.dataset.end, dw: state.zoom, pointerId: e.pointerId, previewStart: bar.dataset.start, previewEnd: bar.dataset.end, moved: false, bar };

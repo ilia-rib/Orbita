@@ -44,3 +44,10 @@ export function makePhone() {
     get state() { return OB.offline.getState(); },
   };
 }
+
+/** Возвращает базу к виду 1.2.0: убирает всё, что добавляет четвёртая миграция. */
+export function dropV4(d) {
+  d.exec('PRAGMA foreign_keys=OFF; DROP VIEW project_roles;');
+  for (const x of ['feedback_comments', 'feedback', 'attachment_data', 'attachments', 'personal_access', 'user_personal', 'note_viewers', 'task_viewers', 'task_assignees', 'project_groups', 'group_members', 'user_groups']) d.exec(`DROP TABLE ${x}`);
+  for (const [table, column] of [['users', 'middle_name'], ['users', 'avatar'], ['users', 'personal_viewer'], ['projects', 'avatar'], ['tasks', 'visibility'], ['notes', 'visibility']]) d.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+}

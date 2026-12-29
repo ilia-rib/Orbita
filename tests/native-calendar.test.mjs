@@ -25,7 +25,7 @@ function makeContext(withBridge = true) {
   context.window = context; context.globalThis = context;
   const OB = {
     today: () => '2026-12-21',
-    project: () => ({ name: 'Портал' }), status: () => ({ name: 'В работе' }), user: () => ({ display_name: 'Иван Петров' }),
+    project: () => ({ name: 'Портал' }), status: () => ({ name: 'В работе' }), user: () => ({ display_name: 'Иван Петров' }), assigneeNames: () => 'Иван Петров',
     toast: (m, t) => toasts.push({ m, t }),
   };
   context.Orbita = OB; if (withBridge) context.OrbitaNative = bridge;

@@ -11,9 +11,9 @@
   const ROUTES = {
     dashboard: { title: 'Обзор', label: 'Дашборд' }, tasks: { title: 'Задачи', label: 'Задачи' }, projects: { title: 'Проекты и отделы', label: 'Проекты' },
     boards: { title: 'Agile-доски', label: 'Доски' }, gantt: { title: 'Диаграмма Ганта', label: 'Гант' }, calendar: { title: 'Календарь', label: 'Календарь' },
-    reports: { title: 'Отчёты', label: 'Отчёты' }, notes: { title: 'Заметки', label: 'Заметки' }, admin: { title: 'Администрирование', label: 'Админ' }, sync: { title: 'USB-синхронизация', label: 'USB-синхронизация' },
+    reports: { title: 'Отчёты', label: 'Отчёты' }, notes: { title: 'Заметки', label: 'Заметки' }, feedback: { title: 'Обратная связь', label: 'Обратная связь' }, admin: { title: 'Администрирование', label: 'Админ' }, sync: { title: 'USB-синхронизация', label: 'USB-синхронизация' },
   };
-  const NAV_ICONS = { dashboard: 'dashboard', tasks: 'tasks', projects: 'folder', boards: 'board', gantt: 'gantt', calendar: 'calendar', reports: 'reports', notes: 'notes', admin: 'shield', sync: 'usb' };
+  const NAV_ICONS = { dashboard: 'dashboard', tasks: 'tasks', projects: 'folder', boards: 'board', gantt: 'gantt', calendar: 'calendar', reports: 'reports', notes: 'notes', feedback: 'message', admin: 'shield', sync: 'usb' };
 
   OB.emit = function (event) {
     if (event === 'unauthorized' && OB.screen === 'app' && !unauthorizedLock) {
@@ -49,7 +49,7 @@
             <div class="auth-feature">${icon('usb', 18)}<div><b>Windows и Android</b><span>Обмен данными по кабелю через файлы .orbitasync.</span></div></div>
             <div class="auth-feature">${icon('shield', 18)}<div><b>Роли и режим бога</b><span>Аутентификация, права, журнал действий и полный доступ администратора.</span></div></div>
           </div></div>
-        <div class="auth-foot"><span>Орбита 1.0</span><span>SQLite на вашем компьютере</span><span>Без телеметрии и рекламы</span></div>
+        <div class="auth-foot"><span>Орбита ${OB.VERSION}</span><span>SQLite на вашем компьютере</span><span>Без телеметрии и рекламы</span></div>
       </section>
       <section class="auth-panel"><div class="auth-card">
         <div class="auth-mobile-brand"><span class="logo-mark"></span> Орбита</div>
@@ -125,22 +125,22 @@
     const me = OB.me(); if (!me) return;
     const admin = OB.isAdmin();
     const offline = OB.mode === 'offline';
-    const myActive = OB.state.tasks.filter(t => t.assignee_id === me.id && !OB.isDone(t) && !t.archived).length;
+    const myActive = OB.state.tasks.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t) && !t.archived).length;
     const projects = OB.state.projects.filter(p => !p.archived).slice(0, 6);
     const root = document.getElementById('app');
-    root.innerHTML = `<div class="app-shell">
+    root.innerHTML = `<div class="app-shell ${sidebarHidden() ? 'sidebar-collapsed' : ''}">
       <div class="mobile-overlay" id="mobile-overlay"></div>
       <aside class="sidebar" id="sidebar" aria-label="Основная навигация">
         <div class="sidebar-brand" data-brand><span class="logo-mark"></span><div><div class="name">Орбита</div><div class="sub">офлайн · рабочее пространство</div></div></div>
         <div class="side-label">Работа</div>
         <nav class="side-nav">${navItem('dashboard', 'Обзор', NAV_ICONS.dashboard)}${navItem('tasks', 'Задачи', NAV_ICONS.tasks, myActive)}${navItem('projects', 'Проекты и отделы', NAV_ICONS.projects)}${navItem('boards', 'Agile-доски', NAV_ICONS.boards)}${navItem('gantt', 'Диаграмма Ганта', NAV_ICONS.gantt)}${navItem('calendar', 'Календарь', NAV_ICONS.calendar)}${navItem('reports', 'Отчёты', NAV_ICONS.reports)}${navItem('notes', 'Заметки', NAV_ICONS.notes)}</nav>
         ${projects.length ? `<div class="side-label">Проекты</div><div class="side-projects">${projects.map(p => `<button class="side-project" data-side-project="${p.id}" title="${OB.esc(p.name)}"><span class="dot" style="background:${OB.esc(p.color || '#6366f1')}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${OB.esc(p.name)}</span><span class="key">${OB.esc(p.key)}</span></button>`).join('')}</div>` : ''}
-        <div class="side-label">Система</div><nav class="side-nav">${navItem('sync', 'USB-синхронизация', NAV_ICONS.sync)}${admin ? navItem('admin', 'Администрирование', NAV_ICONS.admin) : ''}</nav>
+        <div class="side-label">Система</div><nav class="side-nav">${navItem('feedback', 'Обратная связь', NAV_ICONS.feedback)}${navItem('sync', 'USB-синхронизация', NAV_ICONS.sync)}${admin ? navItem('admin', 'Администрирование', NAV_ICONS.admin) : ''}</nav>
         <div class="sidebar-bottom"><div class="net-badge ${offline ? 'offline' : ''}"><span class="pulse"></span>${offline ? 'Автономно · USB-режим' : 'Только локальная сеть · без интернета'}</div><button class="side-user" data-open-profile><span>${OB.avatar(me)}</span><div class="grow"><div class="name">${OB.esc(me.display_name)}</div><div class="role">${OB.roleLabel(me.role)}${me.impersonated_by ? ' · режим бога' : ''}</div></div>${icon('more', 16)}</button></div>
       </aside>
       <div class="main-wrap">
         <header class="topbar">
-          <button class="icon-btn menu-btn" id="menu-btn" aria-label="Открыть меню">${icon('menu', 21)}</button>
+          <button class="icon-btn menu-btn" id="menu-btn" aria-label="Показать или скрыть меню" title="Показать или скрыть меню">${icon('menu', 21)}</button>
           <div class="topbar-title" id="topbar-title">Обзор</div>
           <div class="topbar-search" id="global-search-wrap">${icon('search', 16)}<input id="global-search" placeholder="Поиск задач и проектов…" autocomplete="off" aria-label="Глобальный поиск"><span class="kbd">Ctrl K</span><div class="search-panel hidden" id="search-panel"></div></div>
           <div class="topbar-actions">
@@ -157,7 +157,7 @@
     root.querySelector('[data-brand]').onclick = () => { location.hash = '#/dashboard'; };
     root.querySelectorAll('[data-side-link]').forEach(a => a.addEventListener('click', closeMobile));
     root.querySelectorAll('[data-side-project]').forEach(b => b.onclick = () => { closeMobile(); location.hash = '#/boards?project=' + b.dataset.sideProject; });
-    root.querySelector('#menu-btn').onclick = () => { root.querySelector('#sidebar').classList.add('open'); root.querySelector('#mobile-overlay').classList.add('show'); };
+    root.querySelector('#menu-btn').onclick = toggleMenu;
     root.querySelector('#mobile-overlay').onclick = closeMobile;
     root.querySelector('[data-open-profile]').onclick = openProfile;
     root.querySelector('#top-new-task').onclick = () => OB.openTask(null);
@@ -167,6 +167,13 @@
     updateOfflineBanner();
   }
 
+  const sidebarHidden = () => { try { return localStorage.getItem('orbita_sidebar') === 'hidden'; } catch { return false; } };
+  /** На узком экране меню выезжает поверх страницы, на широком — сворачивается, и выбор запоминается. */
+  function toggleMenu() {
+    if (window.matchMedia('(max-width: 920px)').matches) { document.getElementById('sidebar').classList.toggle('open'); document.getElementById('mobile-overlay').classList.toggle('show'); return; }
+    const hidden = document.querySelector('.app-shell').classList.toggle('sidebar-collapsed');
+    try { localStorage.setItem('orbita_sidebar', hidden ? 'hidden' : 'shown'); } catch { /* выбор не запомнится */ }
+  }
   function closeMobile() { const sb = document.getElementById('sidebar'); const ov = document.getElementById('mobile-overlay'); if (sb) sb.classList.remove('open'); if (ov) ov.classList.remove('show'); }
 
   function updateOfflineBanner() {
@@ -210,11 +217,20 @@
   function openProfile() {
     const me = OB.me(); const offline = OB.mode === 'offline';
     const ref = OB.openModal({
-      title: 'Профиль', size: 'sm',
+      title: 'Профиль',
       body: `<div class="row gap-12 mb-16">${OB.avatar(me, 'xl')}<div><div style="font-size:16px;font-weight:700">${OB.esc(me.display_name)}</div><div class="muted small">@${OB.esc(me.username)} · ${OB.roleLabel(me.role)}</div>${me.email ? `<div class="muted small">${OB.esc(me.email)}</div>` : ''}</div></div>
+        ${offline ? '' : `<div class="field mb-8"><label>Отчество</label><input class="input" data-p-middle value="${OB.esc(me.middle_name || '')}" maxlength="80"></div><div class="field mb-8"><label>Цвет значка</label>${OB.paletteHTML('my-color', me.color)}</div><div class="field"><label>Изображение вместо инициалов</label>${OB.avatarFieldHTML(me.avatar)}</div>
+        <div class="row wrap gap-8 mt-12"><button class="btn btn-primary" data-p-save>${icon('save', 15)} Сохранить профиль</button><button class="btn" data-p-personal="${me.id}">${icon('user', 15)} Мои личные данные</button></div>
+        ${!OB.isAdmin() && OB.state.personal_owner_ids.length > 1 ? `<div class="field mt-12"><label>Личные данные сотрудников, к которым вам дали доступ</label><select class="select" data-p-others>${OB.optionsHTML(OB.state.personal_owner_ids.filter(id => id !== me.id).map(id => ({ value: id, label: OB.user(id).display_name })), '', 'Выберите сотрудника')}</select></div>` : ''}<div class="divider"></div>`}
         ${offline ? `<div class="alert alert-info mb-12">${icon('usb', 17)}<div>Вы в автономной Android-версии. Пароль и учётную запись можно изменить на компьютере с основной базой.</div></div>` : me.impersonated_by ? `<div class="alert alert-warn mb-12">${icon('shield', 17)}<div>Режим бога: вы действуете от имени пользователя <b>${OB.esc(me.display_name)}</b>. Смена пароля в этом режиме недоступна.</div></div>` : `<div class="field mb-8"><label>Текущий пароль</label><input class="input" type="password" data-p-cur autocomplete="current-password"></div><div class="field mb-8"><label>Новый пароль</label><input class="input" type="password" data-p-new placeholder="Не менее 8 символов" autocomplete="new-password"></div><div class="field"><label>Повторите новый пароль</label><input class="input" type="password" data-p-new2 autocomplete="new-password"></div><button class="btn btn-soft btn-block mt-12" data-p-change>${icon('lock', 15)} Изменить пароль</button>`}
         <div class="divider"></div><div class="row between"><span class="muted small">${offline ? 'Локальная копия на устройстве' : 'Сервер: ' + OB.esc(location.origin)}</span><button class="btn btn-danger-soft btn-sm" data-p-logout>${icon('logout', 14)} Выйти${offline ? ' / сменить данные' : ''}</button></div>`,
       onMount(el, close) {
+        OB.bindAvatarField(el);
+        el.querySelector('[data-p-save]')?.addEventListener('click', async () => {
+          try { await OB.api('PATCH', '/api/me', { middle_name: el.querySelector('[data-p-middle]').value.trim(), color: OB.readPalette(el, 'my-color'), avatar: OB.readAvatar(el) }); await OB.refresh(); close(); renderShell(); renderRoute(); OB.success('Профиль сохранён'); } catch (e) { OB.error(e); }
+        });
+        el.querySelector('[data-p-personal]')?.addEventListener('click', () => { close(); OB.openPersonal(me.id); });
+        el.querySelector('[data-p-others]')?.addEventListener('change', (e) => { const id = Number(e.target.value); if (id) { close(); OB.openPersonal(id); } });
         el.querySelector('[data-p-logout]').onclick = async () => { close(); await doLogout(); };
         el.querySelector('[data-p-change]')?.addEventListener('click', async () => {
           const cur = el.querySelector('[data-p-cur]').value, np = el.querySelector('[data-p-new]').value, np2 = el.querySelector('[data-p-new2]').value;
@@ -244,6 +260,7 @@
     document.querySelectorAll('[data-side-link]').forEach(a => a.classList.toggle('active', a.dataset.sideLink === currentRoute));
     const titleEl = document.getElementById('topbar-title'); if (titleEl) titleEl.textContent = ROUTES[currentRoute].title;
     document.title = `${ROUTES[currentRoute].title} · Орбита`;
+    document.getElementById('top-new-task').classList.toggle('hidden', !OB.editableProjects().length);
     const prevY = window.scrollY;
     try { view.render(content, lastCtx); } catch (e) { console.error(e); if (OB.log) OB.log.error(e); content.innerHTML = `<div class="alert alert-danger">${icon('alert', 17)}<div><b>Не удалось открыть раздел.</b><br>${OB.esc(e.message || String(e))}</div></div>`; }
     updateOfflineBanner();
