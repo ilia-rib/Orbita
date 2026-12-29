@@ -108,6 +108,8 @@ test('Обратная связь и видимость заметки', opts, a
 
 test('Телефон: проект редактируется и в браузере, и в автономной версии', opts, async (t) => {
   const { login, admin, state, ok, project, users, errors, browser } = await open(t, PHONE); const page = await login(admin); await page.go('projects'); await page.tap('[data-project-settings]');
+  // Шрифты на телефонах разные: проверяем с запасом по ширине текста.
+  await page.addStyleTag({ content: '.drawer * { letter-spacing: 1.2px !important; }' });
   for (const tab of ['fields', 'statuses', 'members']) { await page.tap(`[data-settings-tab="${tab}"]`); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 390 && document.querySelector('.drawer-body').scrollWidth <= 390), tab); }
   await page.shot('phone-access'); await page.tap('[data-settings-tab="main"]'); await page.fill('[data-f="name"]', 'С телефона'); await page.tap('[data-main-save]'); await done(page); assert.equal((await state()).projects[0].name, 'С телефона');
 
