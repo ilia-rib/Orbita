@@ -103,7 +103,7 @@
     const depts = OB.state.departments.filter(d => admin || OB.state.department_members.some(m => m.department_id === d.id && m.user_id === me.id));
     if (!depts.length) { OB.toast('Вы не состоите ни в одном отделе. Попросите администратора добавить вас в отдел.', 'error', 4500); return; }
     const ref = OB.openModal({
-      title: 'Новый проект', sub: 'Проект создаётся внутри отдела и получает стандартные статусы и поля', size: 'lg',
+      title: 'Новый проект', sub: me.role === 'member' ? 'Проект видят только участники его команды. Вы получаете полные права на проект и все его задачи' : 'Проект создаётся внутри отдела и получает стандартные статусы и поля', size: 'lg',
       body: `<form data-form="project-create"><div class="form-grid">
         <div class="field"><label>Отдел <span class="req">*</span></label><select class="select" name="department_id">${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), depts[0].id)}</select></div>
         <div class="field"><label>Код проекта <span class="req">*</span></label><input class="input" name="key" placeholder="Например, ОТДЕЛ-1" maxlength="12" required style="text-transform:uppercase"><span class="hint">До 12 любых символов. Используется в ключах задач: ОТДЕЛ-1-15.</span></div>

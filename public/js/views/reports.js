@@ -6,7 +6,13 @@
   const METRIC_LABELS = { count: 'Количество задач', estimate: 'Оценка, часы', spent: 'Затрачено, часы', auto: 'Время в работе (авто), часы' };
 
   function accessibleReports() { const me = OB.me(); return OB.state.reports.filter(r => r.owner_id === me.id || r.shared || OB.isAdmin()); }
-  function defaultConfig() { return { project_id: null, group_by: 'status', metric: 'count', chart: 'doughnut', filters: { assignee_id: null, priority: null, date_from: null, date_to: null } }; }
+  function defaultConfig() { return { project_id: null, group_by: 'status', metric: 'count', chart: 'doughnut', filters: { assignee_ids: [], priorities: [], date_from: null, date_to: null } }; }
+  /** Настройки сохранённого отчёта. До 1.6.0 в фильтрах был один исполнитель и один приоритет. */
+  function readConfig(saved = {}) {
+    const { assignee_id, priority, ...f } = deepCopy(saved.filters || {});
+    if (!f.assignee_ids) f.assignee_ids = assignee_id ? [Number(assignee_id)] : []; if (!f.priorities) f.priorities = priority ? [priority] : [];
+    return { ...defaultConfig(), ...deepCopy(saved), filters: { ...defaultConfig().filters, ...f } };
+  }
   function deepCopy(x) { return JSON.parse(JSON.stringify(x)); }
 
   function ensureState() {
@@ -14,7 +20,7 @@
     if (state.initialized && state.selectedId && !reports.some(r => r.id === state.selectedId)) { state.selectedId = null; state.config = defaultConfig(); state.name = 'Новый отчёт'; }
     if (!state.initialized) {
       state.initialized = true;
-      if (reports.length) { const r = reports[0]; state.selectedId = r.id; state.config = { ...defaultConfig(), ...deepCopy(r.config), filters: { ...defaultConfig().filters, ...(r.config.filters || {}) } }; state.name = r.name; }
+      if (reports.length) { const r = reports[0]; state.selectedId = r.id; state.config = readConfig(r.config); state.name = r.name; }
       else { state.selectedId = null; state.config = defaultConfig(); state.name = 'Новый отчёт'; }
     }
     if (!state.config) state.config = defaultConfig();
@@ -25,8 +31,8 @@
     const c = state.config; const f = c.filters || {};
     let list = OB.state.tasks.filter(t => !t.archived);
     if (c.project_id) list = list.filter(t => t.project_id === Number(c.project_id));
-    if (f.assignee_id) list = list.filter(t => OB.isAssignee(t, f.assignee_id));
-    if (f.priority) list = list.filter(t => t.priority === f.priority);
+    if (f.assignee_ids.length) list = list.filter(t => f.assignee_ids.some(id => (id === 'none' ? !OB.assigneeIds(t).length : OB.isAssignee(t, id))));
+    if (f.priorities.length) list = list.filter(t => f.priorities.includes(t.priority));
     if (f.date_from) list = list.filter(t => t.due_date && t.due_date >= f.date_from);
     if (f.date_to) list = list.filter(t => t.due_date && t.due_date <= f.date_to);
     return list;
@@ -41,10 +47,12 @@
   /** Задача с несколькими исполнителями учитывается у каждого. */
   function groupInfos(t, groupBy) {
     const users = groupBy === 'assignee' ? OB.assignees(t) : [];
-    return users.length ? users.map(u => ({ key: 'u' + u.id, label: u.display_name, color: u.color || '#6366f1' })) : [groupInfo(t, groupBy)];
+    // Если выбраны исполнители, остальные участники тех же задач в отчёт не попадают.
+    const chosen = state.config.filters.assignee_ids, shown = chosen.length ? users.filter(u => chosen.includes(u.id)) : users;
+    return shown.length ? shown.map(u => ({ key: 'u' + u.id, label: u.display_name, color: u.color || '#6366f1' })) : [groupInfo(t, groupBy)];
   }
   function groupInfo(t, groupBy) {
-    if (groupBy === 'status') { const s = OB.status(t.status_id); return { key: 's' + t.status_id, label: s ? s.name : 'Без статуса', color: s ? s.color : '#94a3b8' }; }
+    if (groupBy === 'status') { const s = OB.status(t.status_id); return { key: 's' + OB.statusKey(s), label: s ? s.name : 'Без статуса', color: s ? s.color : '#94a3b8' }; }
     if (groupBy === 'assignee') return { key: 'none', label: 'Без исполнителя', color: '#94a3b8' };
     if (groupBy === 'priority') { const m = OB.PRIORITIES[t.priority] || OB.PRIORITIES.normal; return { key: t.priority, label: m.label, color: m.color }; }
     if (groupBy === 'project') { const p = OB.project(t.project_id); return p ? { key: 'p' + p.id, label: p.name, color: p.color || '#6366f1' } : { key: 'none', label: 'Без проекта', color: '#94a3b8' }; }
@@ -75,6 +83,7 @@
     const totalSpent = tasks.reduce((s, t) => s + (Number(t.spent_minutes) || 0), 0) / 60;
     const selected = state.selectedId ? reports.find(r => r.id === state.selectedId) : null;
     const canEditSelected = !selected || selected.owner_id === OB.me().id || OB.isAdmin();
+    const people = [{ value: 'none', label: 'Без исполнителя' }, ...OB.userItems(OB.state.users.filter(u => u.active || c.filters.assignee_ids.includes(u.id)))];
     const chart = renderChart(groups, c);
     const table = renderTable(groups, c);
     root.innerHTML = `
@@ -90,8 +99,8 @@
           <div class="field"><label>Метрика диаграммы</label><select class="select" data-cfg="metric">${OB.optionsHTML(Object.entries(METRIC_LABELS).map(([k, l]) => ({ value: k, label: l })), c.metric)}</select></div>
           <div class="field"><label>Тип визуализации</label><select class="select" data-cfg="chart">${OB.optionsHTML([{ value: 'doughnut', label: 'Кольцевая диаграмма' }, { value: 'bar', label: 'Столбчатая диаграмма' }, { value: 'table', label: 'Только таблица' }], c.chart)}</select></div>
           <div class="divider"></div><div class="eyebrow mb-8">Фильтры</div>
-          <div class="field"><label>Исполнитель</label><select class="select" data-cfg="f.assignee_id">${OB.userOptions(c.filters.assignee_id, 'Все исполнители')}</select></div>
-          <div class="field"><label>Приоритет</label><select class="select" data-cfg="f.priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([v, m]) => ({ value: v, label: m.label })), c.filters.priority, 'Любой приоритет')}</select></div>
+          <div class="field"><label>Исполнитель</label>${OB.pickerHTML('report-assignees', people, c.filters.assignee_ids, { empty: 'Все исполнители', open: state.open === 'report-assignees' })}</div>
+          <div class="field"><label>Приоритет</label>${OB.pickerHTML('report-priorities', Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), c.filters.priorities, { empty: 'Любой приоритет', open: state.open === 'report-priorities' })}</div>
           <div class="field"><label>Срок с</label><input type="date" class="input" data-cfg="f.date_from" value="${OB.esc(c.filters.date_from || '')}"></div>
           <div class="field"><label>Срок по</label><input type="date" class="input" data-cfg="f.date_to" value="${OB.esc(c.filters.date_to || '')}"></div>
           <div class="field"><label>Быстрый период по сроку</label><select class="select" data-role="period-preset">${OB.optionsHTML([{ value: '', label: 'Произвольный / все' }, { value: 'overdue', label: 'Просроченные на сегодня' }, { value: 'today', label: 'Срок сегодня' }, { value: 'week', label: 'Ближайшие 7 дней' }, { value: 'month', label: 'Текущий месяц' }], '')}</select></div>
@@ -113,18 +122,23 @@
         </div>
       </div>`;
 
-    root.querySelectorAll('[data-report-id]').forEach(b => b.onclick = () => { const r = reports.find(x => x.id === Number(b.dataset.reportId)); if (!r) return; state.selectedId = r.id; state.name = r.name; state.config = { ...defaultConfig(), ...deepCopy(r.config || {}), filters: { ...defaultConfig().filters, ...((r.config || {}).filters || {}) } }; render(root); });
+    root.querySelectorAll('[data-report-id]').forEach(b => b.onclick = () => { const r = reports.find(x => x.id === Number(b.dataset.reportId)); if (!r) return; state.selectedId = r.id; state.name = r.name; state.config = readConfig(r.config || {}); render(root); });
     root.querySelectorAll('[data-cfg]').forEach(el => {
       const path = el.dataset.cfg;
       el.onchange = () => {
         if (path === 'name') { state.name = el.value; return; }
-        let val = el.value; if (['project_id', 'f.assignee_id'].includes(path)) val = val ? Number(val) : null;
-        if (path === 'f.priority') val = val || null; if (path === 'f.date_from' || path === 'f.date_to') val = val || null;
+        let val = el.value; if (path === 'project_id') val = val ? Number(val) : null;
+        if (path === 'f.date_from' || path === 'f.date_to') val = val || null;
         if (path.startsWith('f.')) state.config.filters[path.slice(2)] = val; else state.config[path] = val;
         render(root);
       };
       if (path === 'name') el.oninput = () => { state.name = el.value; };
     });
+    for (const [name, key] of [['report-assignees', 'assignee_ids'], ['report-priorities', 'priorities']]) {
+      const el = root.querySelector(`[data-picker="${name}"]`);
+      el.addEventListener('toggle', () => { if (el.open) state.open = name; else if (state.open === name && el.isConnected) state.open = null; });
+      el.addEventListener('change', () => { state.config.filters[key] = OB.readPicker(root, name); render(root); });
+    }
     root.querySelector('[data-role="period-preset"]').onchange = (e) => {
       const v = e.target.value; const f = state.config.filters; const today = OB.today();
       if (!v) { f.date_from = null; f.date_to = null; }

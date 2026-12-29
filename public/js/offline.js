@@ -7,8 +7,8 @@
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
   const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
-  // Разделы, которых не было до 1.3.0, 1.4.0 и 1.5.0: в старых данных и снимках их нет.
-  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links', 'notifications'];
+  // Разделы, которых не было до 1.3.0, 1.4.0, 1.5.0 и 1.6.0: в старых данных и снимках их нет.
+  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links', 'notifications', 'notices', 'topics', 'topic_posts'];
   const COLLECTIONS = [
     { name: 'projects', entity: 'project', keys: PROJECT_KEYS },
     { name: 'tasks', entity: 'task', keys: TASK_KEYS },
@@ -37,6 +37,7 @@
   function withAssignees(t) { if (t && !t.assignee_ids && 'assignee_id' in t) t.assignee_ids = t.assignee_id ? [t.assignee_id] : []; }
   function upgradeState(st) {
     for (const k of NEW_LISTS) if (!Array.isArray(st[k])) st[k] = [];
+    if (st.notices.length) { st.notifications = st.notifications.concat(st.notices).sort((a, b) => b.id - a.id); st.notices = []; }
     for (const t of st.tasks) withAssignees(t);
     for (const p of st.projects) if (p.avatar === undefined) p.avatar = '';
   }
@@ -198,6 +199,11 @@
       if (!to.feedback.some(f => f.id === parent)) { report.dropped.push('комментарий: ' + c.body.slice(0, 60)); continue; }
       to.feedback_comments.push({ ...clone(c), feedback_id: parent }); report.kept++;
     }
+    for (const p of from.topic_posts) {
+      if (p.id > 0 || mappings[clientIdOf('topic_post', p)]) continue;
+      if (!to.topics.some(t => t.id === p.topic_id && !t.closed_at)) { report.dropped.push('комментарий: ' + p.body.slice(0, 60)); continue; }
+      to.topic_posts.push(clone(p)); report.kept++;
+    }
     const ackedComments = (acked && acked.changes.comments) || [];
     for (const d of (prev.deleted && prev.deleted.comments) || []) {
       if (d.client_id && !mappings[d.client_id]) { next.deleted.comments.push(d); continue; }
@@ -260,7 +266,7 @@
       if (!db || !state) throw err('Нет загруженных данных для экспорта.');
       const pkg = {
         format: FORMAT, version: VERSION, kind: 'changes', userId: db.identity.userId, username: db.identity.username,
-        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { projects: [], tasks: [], notes: [], events: [], comments: [], feedback: [], feedback_comments: [] },
+        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { projects: [], tasks: [], notes: [], events: [], comments: [], feedback: [], feedback_comments: [], topic_posts: [] },
       };
       const taskRef = (id) => { const t = id < 0 ? state.tasks.find(x => x.id === id) : null; return t ? { task_client_id: clientIdOf('task', t) } : {}; };
       const base = db.base || { tasks: {}, notes: {}, events: {} };
@@ -298,6 +304,7 @@
         const parent = c.feedback_id < 0 ? state.feedback.find(f => f.id === c.feedback_id) : null;
         pkg.changes.feedback_comments.push({ client_id: clientIdOf('feedback_comment', c), feedback_id: c.feedback_id, ...(parent ? { feedback_client_id: clientIdOf('feedback', parent) } : {}), values: { body: c.body } });
       }
+      for (const p of state.topic_posts) if (p.id < 0) pkg.changes.topic_posts.push({ client_id: clientIdOf('topic_post', p), topic_id: p.topic_id, values: { body: p.body } });
       return clone(pkg);
     },
     /** Запоминает выгруженный пакет, чтобы отличить в ответе уже обработанные правки от более поздних. */
@@ -340,6 +347,14 @@
     state.feedback_comments.push({ id: cid, _clientId: 'local-feedback_comment-' + uuid(), feedback_id: id, user_id: state.me.id, user_name: state.me.display_name, body, created_at: now() });
     save(); return { id: cid };
   }
+  function commentTopic(id, b) {
+    const t = state.topics.find(x => x.id === id); if (!t) throw err('Тема не найдена', 404);
+    if (t.closed_at) throw err('Тема в архиве: она доступна только для чтения');
+    const body = String(b.body || '').trim(); if (!body || b.poll) throw err(b.poll ? 'Опросы создаются на компьютере' : 'Комментарий пуст');
+    const pid = nextLocalId();
+    state.topic_posts.push({ id: pid, _clientId: 'local-topic_post-' + uuid(), topic_id: id, user_id: state.me.id, user_name: state.me.display_name, body, poll: null, images: [], reactions: [], created_at: now() });
+    save(); return { id: pid };
+  }
   /** Менять с телефона можно только то, что ещё не ушло на компьютер. */
   function localIndex(list, id) {
     const i = list.findIndex(x => x.id === id); if (i < 0) throw err('Запись не найдена', 404);
@@ -367,7 +382,7 @@
     if (!statuses.length) throw err('В проекте нет статусов');
     const s = body.status_id ? statuses.find(x => x.id === Number(body.status_id)) : statuses[0]; if (!s) throw err('Статус не принадлежит проекту');
     const ts = now(); const numNext = (p.next_task_number || (Math.max(0, ...state.tasks.filter(t => t.project_id === pid).map(t => t.number || 0)) + 1)); p.next_task_number = numNext + 1; p.updated_at = ts;
-    const chosen = (body.control_ids || []).map(Number).filter(Boolean), control = chosen.length ? chosen : OB.defaultControl(pid), full = control.length ? control.includes(state.me.id) : OB.canEditProject(pid);
+    const chosen = (body.control_ids || []).map(Number).filter(Boolean), control = chosen.length ? chosen : OB.defaultControl(pid), full = control.length ? control.includes(state.me.id) || p.owner_id === state.me.id : OB.canEditProject(pid);
     const review = s.category === 'done' && !full ? reviewStatus(pid) : null, target = review || s;
     const id = nextLocalId(); const assignees = assigneesFrom(body) || []; const done = target.category === 'done';
     const task = {
@@ -409,7 +424,7 @@
       t.assignee_ids = ids; t.assignee_id = ids[0] || null;
       if (!ids.some(x => old.includes(x))) { t.assigned_at = ids.length ? ts : null; historyPush(id, 'assigned_at', null, t.assigned_at); }
     }
-    if (b.control_ids !== undefined && set('control_ids', b.control_ids.map(Number))) t.can_edit = t.control_ids.includes(state.me.id);
+    if (b.control_ids !== undefined && set('control_ids', b.control_ids.map(Number))) t.can_edit = t.control_ids.includes(state.me.id) || OB.project(t.project_id)?.owner_id === state.me.id;
     for (const k of ['start_date', 'due_date', 'planned_date', 'actual_date']) if (b[k] !== undefined) set(k, b[k] || null);
     if (b.estimate_minutes !== undefined) set('estimate_minutes', Number(b.estimate_minutes) || 0);
     if (b.spent_minutes !== undefined) set('spent_minutes', Number(b.spent_minutes) || 0);
@@ -474,6 +489,7 @@
       else if (path === '/api/events') result = createEvent(body || {});
       else if (path === '/api/feedback') result = createFeedback(body || {});
       else if (/^\/api\/feedback\/-?\d+\/comments$/.test(path)) result = commentFeedback(Number(path.split('/')[3]), body || {});
+      else if (/^\/api\/topics\/\d+\/posts$/.test(path)) result = commentTopic(Number(path.split('/')[3]), body || {});
       else if (path === '/api/dashboards') { const id = nextLocalId(); state.dashboards.push({ id, owner_id: state.me.id, name: String(body.name || 'Моя панель'), shared: false, widgets: clone(body.widgets || []), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else if (path === '/api/reports') { const id = nextLocalId(); state.reports.push({ id, owner_id: state.me.id, name: String(body.name || 'Отчёт'), shared: false, config: clone(body.config || {}), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); requireWrite(t.project_id); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, _clientId: 'local-comment-' + uuid(), task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
@@ -491,6 +507,7 @@
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => deleteTask(Number(id)));
       if (result === undefined) result = route(/^\/api\/feedback\/(-?\d+)$/, id => { const n = Number(id); state.feedback.splice(localIndex(state.feedback, n), 1); state.feedback_comments = state.feedback_comments.filter(c => c.feedback_id !== n); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/feedback-comments\/(-?\d+)$/, id => { state.feedback_comments.splice(localIndex(state.feedback_comments, Number(id)), 1); save(); return { ok: true }; });
+      if (result === undefined) result = route(/^\/api\/topic-posts\/(-?\d+)$/, id => { state.topic_posts.splice(localIndex(state.topic_posts, Number(id)), 1); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); const [removed] = state.comments.splice(idx, 1); trackDeletion('comments', removed); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => deleteNote(Number(id)));
       if (result === undefined) result = route(/^\/api\/events\/(-?\d+)$/, id => deleteEvent(Number(id)));

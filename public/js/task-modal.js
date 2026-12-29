@@ -157,7 +157,7 @@
     let dirty = false;
     let closingAfterSave = false;
     // Правки сравниваются с тем, что пользователь видел в форме, а не с состоянием, обновлённым в фоне.
-    let baseTask = null, detailsEl = null, titleDraft = '', commentDraft = '';
+    let baseTask = null, detailsEl = null, titleDraft = '', commentDraft = OB.newDraft();
     let fullHistory = null;
     const snapshot = (t) => JSON.parse(JSON.stringify(t));
     const ref = OB.openModal({
@@ -168,8 +168,8 @@
 
     function getTask() { return OB.task(taskId) || firstTask; }
     function closeDrawer() {
-      if ((dirty || commentDraft.trim()) && !closingAfterSave) {
-        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; commentDraft = ''; ref.close(); } });
+      if ((dirty || !OB.draftEmpty(commentDraft)) && !closingAfterSave) {
+        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; commentDraft = OB.newDraft(); ref.close(); } });
       } else ref.close();
     }
 
@@ -183,7 +183,6 @@
         if (activeTab === 'details' && detailsEl) ref.dialog.querySelector('.drawer-body').replaceWith(detailsEl);
       }
       if (activeTab === 'details') detailsEl = ref.dialog.querySelector('.drawer-body');
-      const commentInput = ref.dialog.querySelector('[data-role="comment-input"]'); if (commentInput) commentInput.value = commentDraft;
       bind();
       if (dirty) markDirty();
     }
@@ -229,9 +228,9 @@
         const list = comments.map(c => {
           const u = OB.user(c.user_id);
           const canDel = editable && (OB.isAdmin() || (OB.me() && c.user_id === OB.me().id));
-          return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${esc(c.body)}</div></div></div>`;
+          return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.richText(c.body)}</div>${OB.imagesHTML((OB.state.attachments || []).filter(a => a.comment_id === c.id).map(a => ({ path: '/api/attachments/' + a.id, name: a.name })))}</div></div>`;
         }).join('');
-        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div>` : ''}</div></div>`;
+        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow">${OB.composerHTML({ attrs: 'data-role="comment-input"', sendAttrs: 'data-role="add-comment"' })}</div></div>` : ''}</div></div>`;
       } else if (tab === 'files') {
         body = `<div class="drawer-body"><div class="section-title mb-8">Файлы задачи</div>${OB.filesHTML({ task_id: task.id, project_id: task.project_id })}</div>`;
       } else if (tab === 'links') {
@@ -295,7 +294,7 @@
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
       if (!OB.canEditTask(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { if (!(canEdit(task) && i.dataset.builtin === 'status')) i.disabled = true; });
       el.querySelector('[data-role="move-task"]')?.addEventListener('click', () => { if (dirty) { OB.toast('Сначала сохраните изменения в карточке', 'error'); return; } moveTask(task, () => { fullHistory = null; render(); }); });
-      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
+      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.closest('.composer')) return; if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
       el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
       el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
@@ -306,8 +305,7 @@
       el.querySelector('[data-role="save-access"]')?.addEventListener('click', async () => {
         try { await OB.api('PATCH', '/api/tasks/' + task.id, { visibility: el.querySelector('[name="task-visibility"]:checked').value, ...OB.readViewers(el) }); fullHistory = null; await OB.refresh(); render(); OB.success('Видимость задачи сохранена'); } catch (e) { OB.error(e); }
       });
-      el.querySelector('[data-role="add-comment"]')?.addEventListener('click', addComment);
-      el.querySelector('[data-role="comment-input"]')?.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') addComment(); });
+      OB.bindImages(el); OB.bindComposer(el, commentDraft, { people: () => OB.taskAudience(task), onSend: addComment });
       el.querySelectorAll('[data-delete-comment]').forEach(btn => btn.onclick = async () => {
         const ok = await OB.confirm({ title: 'Удалить комментарий?', text: 'Это действие нельзя отменить.', confirmText: 'Удалить' });
         if (!ok) return;
@@ -357,23 +355,21 @@
       }
     }
 
-    async function addComment() {
-      const ta = ref.dialog.querySelector('[data-role="comment-input"]'); if (!ta) return;
-      const body = ta.value.trim(); if (!body) { ta.focus(); return; }
-      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); commentDraft = ''; fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
-      catch (e) { OB.error(e); }
+    async function addComment(body, clear) {
+      await OB.api('POST', `/api/tasks/${taskId}/comments`, body); clear();
+      fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender();
     }
 
     async function deleteTask() {
       const task = getTask();
       const ok = await OB.confirm({ title: 'Удалить задачу?', html: `Задача <b>${esc(task.key)} — ${esc(task.title)}</b> будет удалена вместе с комментариями и историей. Это действие нельзя отменить.`, confirmText: 'Удалить задачу' });
       if (!ok) return;
-      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; commentDraft = ''; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
+      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; commentDraft = OB.newDraft(); ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
       catch (e) { OB.error(e); }
     }
 
     render();
-    OB.refresh().then(() => { if (!dirty && !commentDraft && OB.task(taskId) && OB.task(taskId).updated_at !== baseTask.updated_at) render(); }).catch(() => {});
+    OB.refresh().then(() => { if (!dirty && OB.draftEmpty(commentDraft) && OB.task(taskId) && OB.task(taskId).updated_at !== baseTask.updated_at) render(); }).catch(() => {});
     if (activeTab === 'history') loadHistory();
   }
 

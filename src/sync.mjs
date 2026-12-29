@@ -62,7 +62,11 @@ export function serverPackage(db, user, deviceId = 'android') {
       // Появилось в 1.4.0.
       task_links: state.task_links,
       // Появилось в 1.5.0.
-      notifications: state.notifications,
+      notifications: state.notifications.filter(n => n.task_id && n.kind !== 'mention'),
+      // Появилось в 1.6.0. Версия 1.5.0 знает только уведомления о задачах, поэтому остальные передаются отдельно.
+      notices: state.notifications.filter(n => !n.task_id || n.kind === 'mention'),
+      topics: state.topics,
+      topic_posts: state.topic_posts,
     },
   };
   // Какие записи этого устройства уже есть на сервере: телефон узнаёт их даже по обычному снимку.
@@ -344,6 +348,19 @@ export function registerSync(api, { db }) {
           result.created++; result.applied++;
         } catch (e) { unexpected(e, item); result.errors.push({ entity, id: clientId, message: e?.message || String(e) }); }
       }
+    }
+
+    // ---------- комментарии в обсуждениях ----------
+    for (const item of Array.isArray(changes.topic_posts) ? changes.topic_posts : []) {
+      const clientId = item?.client_id;
+      if (!clientId) continue;
+      try {
+        const mapped = getMapping(clientId, 'topic_post');
+        if (mapped) { saveMapping(clientId, 'topic_post', mapped); result.skipped++; continue; }
+        const created = invoke('POST', '/api/topics/:id/posts', { body: item.values?.body }, { id: String(item.topic_id) }, ctx.user, deviceId);
+        saveMapping(clientId, 'topic_post', created.id);
+        result.created++; result.applied++;
+      } catch (e) { unexpected(e, item); result.errors.push({ entity: 'topic_post', id: clientId, message: e?.message || String(e) }); }
     }
 
     const response = serverPackage(db, ctx.user, deviceId);

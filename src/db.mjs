@@ -276,6 +276,57 @@ const MIGRATIONS = [
      '$.passport', trim(COALESCE(json_extract(data,'$.passport_series'),'') || ' ' || COALESCE(json_extract(data,'$.passport_number'),'')),
      '$.clearance', trim(COALESCE(json_extract(data,'$.clearance_number'),'') || COALESCE(' от ' || strftime('%d.%m.%Y', NULLIF(json_extract(data,'$.clearance_date'),'')),''))),
      '$.passport_series','$.passport_number','$.clearance_number','$.clearance_date') WHERE json_valid(data);`,
+  // 1.6.0: обсуждения, табель, картинки в комментариях, уведомления не только о задачах, проекты сотрудников.
+  `CREATE TABLE topics (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, author_id INTEGER REFERENCES users(id) ON DELETE SET NULL, author_name TEXT NOT NULL DEFAULT '',
+     title TEXT NOT NULL, goal TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', due_date TEXT, due_kept TEXT, due_notified TEXT,
+     closed_at TEXT, closed_name TEXT NOT NULL DEFAULT '', final_comment TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+   );
+   CREATE TABLE topic_members (
+     topic_id INTEGER NOT NULL REFERENCES topics(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (topic_id, user_id)
+   );
+   CREATE INDEX idx_topic_members_user ON topic_members(user_id);
+   CREATE TABLE topic_posts (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, topic_id INTEGER NOT NULL REFERENCES topics(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+     user_name TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', poll TEXT, created_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_topic_posts_topic ON topic_posts(topic_id, id);
+   CREATE TABLE topic_images (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL REFERENCES topic_posts(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL
+   );
+   CREATE INDEX idx_topic_images_post ON topic_images(post_id);
+   CREATE TABLE topic_reactions (
+     post_id INTEGER NOT NULL REFERENCES topic_posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, PRIMARY KEY (post_id, user_id, emoji)
+   );
+   CREATE TABLE topic_votes (
+     post_id INTEGER NOT NULL REFERENCES topic_posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, choice INTEGER NOT NULL, PRIMARY KEY (post_id, user_id, choice)
+   );
+   CREATE TABLE timesheet_editors (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE);
+   CREATE TABLE timesheet_statuses (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, short TEXT NOT NULL, color TEXT NOT NULL, counts INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0
+   );
+   INSERT INTO timesheet_statuses (name,short,color,counts,position) VALUES
+     ('Явка','Я','#16a34a',1,0),('Прогул','П','#dc2626',0,1),('Болен','Б','#d97706',0,2),('Командировка','К','#2563eb',1,3),('Дистанционная работа','Д','#7c3aed',1,4);
+   CREATE TABLE timesheet_entries (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, date TEXT NOT NULL,
+     status_id INTEGER NOT NULL REFERENCES timesheet_statuses(id), minutes INTEGER NOT NULL DEFAULT 0, comment TEXT NOT NULL DEFAULT '',
+     created_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_name TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, UNIQUE (user_id, date)
+   );
+   CREATE INDEX idx_timesheet_date ON timesheet_entries(date);
+   ALTER TABLE attachments ADD COLUMN comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE;
+   CREATE INDEX idx_attachments_comment ON attachments(comment_id);
+   ALTER TABLE projects ADD COLUMN owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+   CREATE TABLE notifications_new (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+     task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, topic_id INTEGER REFERENCES topics(id) ON DELETE CASCADE, feedback_id INTEGER REFERENCES feedback(id) ON DELETE CASCADE,
+     actor_name TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, read_at TEXT
+   );
+   INSERT INTO notifications_new (id,user_id,kind,task_id,actor_name,created_at,read_at) SELECT id,user_id,kind,task_id,actor_name,created_at,read_at FROM notifications;
+   DROP TABLE notifications;
+   ALTER TABLE notifications_new RENAME TO notifications;
+   CREATE INDEX idx_notifications_user ON notifications(user_id, id);
+   CREATE INDEX idx_notifications_task ON notifications(task_id);`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

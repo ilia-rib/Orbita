@@ -8,8 +8,8 @@ import {
 } from './util.mjs';
 import {
   hashPassword, verifyPassword, validatePassword, publicUser, createSession, revokeSession,
-  authenticate, revokeUserSessions, isAdmin, projectRole, canManageProject, canCreateProjects, requireAdmin, requireProjectAccess, requireProjectWrite,
-  requireProjectManage, requireTaskAccess, canViewPersonal,
+  authenticate, revokeUserSessions, isAdmin, projectRole, canManageProject, canCreateProjects, isManagerial, requireAdmin, requireProjectAccess, requireProjectWrite,
+  requireProjectManage, requireTaskAccess, canAccessTask, canViewPersonal,
 } from './auth.mjs';
 import {
   createProjectScaffold, audit, logChange, getMeta, setMeta, DEFAULT_STATUSES,
@@ -17,7 +17,10 @@ import {
 } from './db.mjs';
 import { nullLogger } from './log.mjs';
 import { checkParent } from './links.mjs';
-import { applyTemplate, canControl, controlRule, controllersOf, defaultControllers, isLeader, notify, notifyStatus, reviewStatus, saveControllers } from './workflow.mjs';
+import { mentionedIds, readImages, MAX_IMAGES_BODY } from './mentions.mjs';
+import { topicsState } from './topics.mjs';
+import { canTimesheet } from './timesheet.mjs';
+import { applyTemplate, canControl, controlRule, controllersOf, defaultControllers, isLeader, notify, notifyOn, notifyStatus, reviewStatus, saveControllers } from './workflow.mjs';
 
 const USER_ROLES = ['admin', 'manager', 'member', 'reader'];
 const PROJECT_ROLES = ['manager', 'member', 'reader'];
@@ -415,11 +418,12 @@ export function buildState(db, user, { fullHistory = false } = {}) {
     .map(n => ({ ...n, pinned: !!n.pinned, viewer_user_ids: noteViewers.get(n.id)?.users || [], viewer_group_ids: noteViewers.get(n.id)?.groups || [], shared_with_me: n.user_id !== user.id && (n.visibility === 'all' || (n.visibility === 'shared' && opened(noteViewers.get(n.id)))) }))
     .filter(n => admin || n.user_id === user.id || n.shared_with_me);
   const attachments = db.all(`SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) AND (task_id IS NULL OR task_id ${ofTasks}) ORDER BY id`, pids, tids);
+  const discussions = topicsState(db, user);
   const events = (admin ? db.all('SELECT * FROM events ORDER BY start_at') : db.all('SELECT * FROM events WHERE user_id=? ORDER BY start_at', user.id)).map(e => ({ ...e, all_day: !!e.all_day }));
   return {
     version,
     server: { name: APP_NAME, version: VERSION, now: nowISO(), offline: true },
-    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(db, user), is_leader: isLeader(db, user), guard: sessionGuard(db, user) },
+    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(user), is_leader: isLeader(db, user), can_timesheet: canTimesheet(db, user), guard: sessionGuard(db, user) },
     users, departments, department_members: departmentMembers,
     projects, project_members: projectMembers, statuses, fields, tasks, comments, history,
     boards, sprints, dashboards, reports, notes, events, attachments,
@@ -431,7 +435,8 @@ export function buildState(db, user, { fullHistory = false } = {}) {
     // Чьи личные данные доступны; сами данные в общее состояние не попадают.
     personal_owner_ids: allUsers.filter(u => canViewPersonal(db, user, u.id)).map(u => u.id),
     personal_access: admin ? db.all('SELECT owner_id,viewer_id FROM personal_access') : [],
-    notifications: db.all(`SELECT id,kind,task_id,actor_name,created_at,read_at FROM notifications WHERE user_id=? AND task_id ${ofTasks} ORDER BY id DESC LIMIT 100`, user.id, tids),
+    ...discussions,
+    notifications: db.all(`SELECT id,kind,task_id,topic_id,feedback_id,actor_name,created_at,read_at FROM notifications WHERE user_id=? AND (task_id IS NULL OR task_id ${ofTasks}) AND (topic_id IS NULL OR topic_id ${ofTasks}) ORDER BY id DESC LIMIT 100`, user.id, tids, JSON.stringify(discussions.topics.map(t => t.id))),
     feedback: db.all('SELECT * FROM feedback ORDER BY created_at DESC, id DESC'),
     feedback_comments: db.all('SELECT * FROM feedback_comments ORDER BY created_at, id'),
   };
@@ -794,7 +799,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
   add('GET', '/api/admin/system', (ctx) => {
     requireAdmin(ctx.user);
     const counts = {};
-    for (const table of ['users', 'user_groups', 'departments', 'projects', 'tasks', 'comments', 'attachments', 'notes', 'events', 'dashboards', 'reports', 'feedback']) {
+    for (const table of ['users', 'user_groups', 'departments', 'projects', 'tasks', 'comments', 'attachments', 'notes', 'events', 'dashboards', 'reports', 'feedback', 'topics', 'timesheet_entries']) {
       counts[table] = db.get(`SELECT COUNT(*) AS n FROM ${table}`).n;
     }
     let dbSize = 0;
@@ -882,7 +887,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
 
   // ---------- projects ----------
   add('POST', '/api/projects', (ctx) => {
-    if (!canCreateProjects(db, ctx.user)) throw new HttpError(403, 'Создавать проекты могут администраторы и руководители');
+    if (!canCreateProjects(ctx.user)) throw new HttpError(403, 'У вас роль «Читатель»: создавать проекты нельзя');
     const dept = db.get('SELECT * FROM departments WHERE id=?', parseId(ctx.body.department_id));
     if (!dept) throw new HttpError(400, 'Выберите отдел');
     if (!isAdmin(ctx.user) && !db.get('SELECT 1 FROM department_members WHERE department_id=? AND user_id=?', dept.id, ctx.user.id)) {
@@ -905,6 +910,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       db.run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', id, leadId, 'manager');
       db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', dept.id, leadId);
       if (avatar) db.run('UPDATE projects SET avatar=? WHERE id=?', avatar, id);
+      // Свой проект сотрудника: создатель получает полные права на все его задачи.
+      if (!isManagerial(db, ctx.user)) db.run('UPDATE projects SET owner_id=? WHERE id=?', ctx.user.id, id);
       if (template) applyTemplate(db, template.id, id, { members: boolInt(ctx.body.copy_members) === 1 }, ts);
       audit(db, ctx.user.id, 'project_create', 'project', id, `${key} ${name}${template ? ` (по образцу ${template.key})` : ''}`);
       return id;
@@ -1374,15 +1381,24 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
   add('POST', '/api/tasks/:id/comments', (ctx) => {
     const task = getTask(db, ctx.params.id);
     requireTaskAccess(db, ctx.user, task, { write: true });
-    const body = requireString(ctx.body.body, 'Комментарий', { max: 10000 });
+    const images = readImages(ctx.body.images), body = requireString(ctx.body.body, 'Комментарий', { min: images.length ? 0 : 1, max: 10000 });
     const ts = nowISO();
-    const r = db.run('INSERT INTO comments (task_id,user_id,body,created_at,updated_at) VALUES (?,?,?,?,?)', task.id, ctx.user.id, body, ts, ts);
-    db.run('UPDATE tasks SET updated_at=? WHERE id=?', ts, task.id);
-    recordHistory(db, task.id, ctx.user.id, { comment: { oldValue: null, newValue: body.slice(0, 200) } }, ts);
-    logChange(db, 'task', task.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
-    audit(db, ctx.user.id, 'comment_create', 'comment', r.id, task.key, ts);
-    return { id: r.id };
-  });
+    return db.tx(() => {
+      const { id } = db.run('INSERT INTO comments (task_id,user_id,body,created_at,updated_at) VALUES (?,?,?,?,?)', task.id, ctx.user.id, body, ts, ts);
+      for (const i of images) {
+        const a = db.run('INSERT INTO attachments (project_id,task_id,comment_id,user_id,name,mime,size,created_at) VALUES (?,?,?,?,?,?,?,?)', task.project_id, task.id, id, ctx.user.id, i.name, i.mime, i.size, ts);
+        db.run('INSERT INTO attachment_data (attachment_id,data) VALUES (?,?)', a.id, i.data);
+      }
+      // Уведомление получает только тот, кому задача доступна.
+      const seen = mentionedIds(db, body).filter(uid => canAccessTask(db, db.get('SELECT id,role FROM users WHERE id=?', uid), task));
+      notifyOn(db, 'mention', { task_id: task.id }, seen, ctx.user.id, ts);
+      db.run('UPDATE tasks SET updated_at=? WHERE id=?', ts, task.id);
+      recordHistory(db, task.id, ctx.user.id, { comment: { oldValue: null, newValue: body.slice(0, 200) || 'изображение' } }, ts);
+      logChange(db, 'task', task.id, 'upsert', ctx.user.id, ctx.deviceId, ts);
+      audit(db, ctx.user.id, 'comment_create', 'comment', id, task.key, ts);
+      return { id };
+    });
+  }, { maxBytes: MAX_IMAGES_BODY });
 
   add('DELETE', '/api/comments/:id', (ctx) => {
     const c = db.get('SELECT * FROM comments WHERE id=?', parseId(ctx.params.id));

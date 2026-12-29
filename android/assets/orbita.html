@@ -220,7 +220,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 .filter-bar .select, .filter-bar .input { width: auto; min-width: 130px; height: 34px; min-height: 34px; padding-top: 4px; padding-bottom: 4px; font-size: 12.5px; }
 .filter-bar .search-box { position: relative; min-width: 190px; flex: 1; max-width: 310px; }
 .filter-bar .search-box .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted-2); pointer-events: none; }
-.filter-bar .search-box .input { padding-left: 32px; width: 100%; }
+.filter-bar .search-box .input.input { padding-left: 32px; width: 100%; }
 .filter-count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .segmented { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-3); gap: 2px; }
 .segmented button { border: 0; background: transparent; border-radius: 8px; height: 29px; padding: 0 11px; font-size: 12px; font-weight: 550; color: var(--muted); }
@@ -809,6 +809,44 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 .board-top .select, .board-top .search-box { width: auto; } .board-top .search-box { flex: 0 1 200px; }
 .board-card .task-key .dot-lg { display: inline-block; width: 8px; height: 8px; margin-right: 2px; }
 
+/* 1.6.0 */
+.badge-new { background: var(--primary); color: #fff; }
+.badge-overdue { background: #7f1d1d; color: #fff; }
+.mention { color: var(--primary-600); font-weight: 600; } .mention.me { background: var(--primary-soft); border-radius: 5px; padding: 0 3px; }
+.mention-list { border: 1px solid var(--line-2); border-radius: 10px; background: #fff; box-shadow: var(--shadow-md); margin-top: 4px; padding: 4px; }
+.mention-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 12.5px; text-align: left; color: var(--ink); cursor: pointer; }
+.mention-list button.active, .mention-list button:hover { background: var(--primary-soft); }
+.composer { min-width: 0; }
+.composer-bar { display: flex; align-items: center; gap: 4px; margin-top: 7px; flex-wrap: wrap; } .composer-bar .btn-primary { margin-left: auto; }
+.composer-images, .comment-images { display: flex; flex-wrap: wrap; gap: 8px; } .composer-images:not(:empty), .comment-images { margin-top: 8px; }
+.composer-image { position: relative; } .composer-image img { display: block; height: 72px; max-width: 160px; object-fit: cover; border: 1px solid var(--line-2); border-radius: 9px; }
+.composer-image button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--ink); color: #fff; cursor: pointer; }
+.comment-image { padding: 0; border: 1px solid var(--line-2); border-radius: 10px; background: var(--surface-3); overflow: hidden; cursor: zoom-in; font-size: 12px; min-width: 60px; min-height: 60px; }
+.comment-image { max-width: min(320px, 100%); } .comment-image img { display: block; max-width: 100%; max-height: 240px; } .image-full { display: block; max-width: 100%; margin: 0 auto; }
+.topic-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+.topic-card { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; color: var(--ink); text-decoration: none; min-width: 0; overflow-wrap: anywhere; } .topic-card:hover { text-decoration: none; box-shadow: var(--shadow-md); }
+.topic-card.overdue { background: #fbeff0; border-color: #7f1d1d; } .topic-card.overdue .topic-title { color: #7f1d1d; }
+.topic-title { font-size: 15px; font-weight: 700; line-height: 1.35; } .topic-goal { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.topic-text { margin-top: 6px; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; } .topic-person { margin-right: 8px; }
+.topic-due { background: #fbeff0; border: 1px solid #7f1d1d; color: #7f1d1d; margin-bottom: 12px; } .topic-final { border-color: #bfe5cd; background: var(--success-soft); }
+.reactions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 7px; }
+.reaction { border: 1px solid var(--line-2); border-radius: 999px; background: #fff; padding: 2px 9px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; } .reaction.mine { background: var(--primary-soft); border-color: var(--primary); } .reaction:disabled { cursor: default; }
+.reaction-add { position: relative; } .reaction-add summary { list-style: none; display: grid; place-items: center; width: 28px; height: 26px; color: var(--muted); cursor: pointer; border-radius: 8px; } .reaction-add summary::-webkit-details-marker { display: none; } .reaction-add summary:hover { background: var(--surface-3); }
+.reaction-add[open] { display: flex; flex-wrap: wrap; align-items: center; } .reaction-menu { display: flex; flex-wrap: wrap; border: 1px solid var(--line-2); border-radius: 12px; background: #fff; padding: 3px; box-shadow: var(--shadow-sm); } .reaction-menu button { border: 0; background: none; font-size: 18px; line-height: 1; padding: 6px; border-radius: 8px; cursor: pointer; } .reaction-menu button:hover { background: var(--surface-3); }
+.poll { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px; max-width: 520px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 13px; }
+button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; background: #fff; padding: 9px 12px; font: inherit; text-align: left; color: var(--ink); cursor: pointer; } button.poll-option:hover:not(:disabled) { border-color: var(--primary); }
+.poll-track { height: 6px; margin: 4px 0; border-radius: 99px; background: var(--line); overflow: hidden; } .poll-track i { display: block; height: 100%; background: var(--primary); } .poll-result.mine { font-weight: 600; } .poll-result .muted { font-weight: 400; }
+[data-role="board-body"] { overflow-x: auto; } .swimlane-title { position: sticky; left: 0; width: max-content; max-width: 100%; }
+.lane-move { display: inline-flex; margin-left: 4px; } .lane-move button { width: 26px; height: 26px; } .lane-move button:disabled { opacity: .3; }
+.timesheet-month { min-width: 128px; text-align: center; font-size: 13.5px; } .timesheet-scroll { overflow-x: auto; }
+.timesheet { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12px; } .timesheet th, .timesheet td { padding: 0; border-bottom: 1px solid var(--line); text-align: center; }
+.timesheet thead th { padding: 8px 2px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; } .timesheet thead th span { display: block; font-size: 10px; font-weight: 400; color: var(--muted); }
+.timesheet tr > th:first-child { position: sticky; left: 0; z-index: 1; min-width: 190px; padding: 6px 12px; background: #fff; text-align: left; font-weight: 550; } .timesheet .off { background: var(--surface-3); } .timesheet .today { box-shadow: inset 2px 0 0 var(--primary), inset -2px 0 0 var(--primary); }
+.timesheet td button { width: 100%; min-width: 27px; height: 30px; padding: 0; border: 0; border-radius: 0; background: none; font: inherit; font-weight: 700; cursor: pointer; } .timesheet td button:hover { outline: 2px solid var(--primary); outline-offset: -2px; } .timesheet td.total { padding: 0 9px; font-weight: 600; white-space: nowrap; }
+.ts-code { display: inline-grid; place-items: center; min-width: 24px; height: 22px; padding: 0 4px; border-radius: 6px; font-weight: 700; } .timesheet td .noted { box-shadow: inset 0 -3px 0 currentColor; }
+.ts-status-row { display: grid; grid-template-columns: 38px 62px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; margin-bottom: 8px; } .ts-status-row input[type="color"] { width: 38px; height: 36px; padding: 2px; border: 1px solid var(--line-2); border-radius: 9px; background: #fff; }
+@media (max-width: 640px) { .timesheet tr > th:first-child { min-width: 128px; max-width: 128px; padding: 6px 8px; } .timesheet th .avatar { display: none; } }
+
 </style>
   <style>.file-mode-note{display:none}</style>
 </head>
@@ -889,6 +927,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>',
     sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
     layout: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/>',
     smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/>',
   };
   window.Orbita = window.Orbita || {};
@@ -976,7 +1015,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.5.0';
+  OB.VERSION = '1.6.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -1097,6 +1136,14 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   OB.task = (id) => (OB.state && OB.state.tasks.find(t => t.id === Number(id))) || null;
   OB.projectFields = (pid) => (OB.state ? OB.state.fields.filter(f => f.project_id === Number(pid)).sort((a, b) => a.position - b.position || a.id - b.id) : []);
   OB.projectStatuses = (pid) => (OB.state ? OB.state.statuses.filter(s => s.project_id === Number(pid)).sort((a, b) => a.position - b.position || a.id - b.id) : []);
+  /** Один и тот же статус в разных проектах — это записи с одинаковым названием. */
+  OB.statusKey = (s) => (s ? s.name.trim().toLowerCase().replace(/\s+/g, ' ') : '');
+  /** Объединяет одноимённые статусы: [{ key, name, color, ids }]. */
+  OB.mergeStatuses = function (list) {
+    const map = new Map();
+    for (const s of list) { const key = OB.statusKey(s); if (!map.has(key)) map.set(key, { key, name: s.name, color: s.color, ids: new Set() }); map.get(key).ids.add(s.id); }
+    return [...map.values()];
+  };
   OB.projectBoards = (pid) => (OB.state ? OB.state.boards.filter(b => b.project_id === Number(pid)) : []);
   /** Личные участники проекта. */
   OB.directMembers = (pid) => (OB.state ? OB.state.project_members.filter(m => m.project_id === Number(pid)).map(m => ({ ...m, user: OB.user(m.user_id) })).filter(m => m.user) : []);
@@ -1479,7 +1526,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   OB.readPicker = function (root, name) {
     const el = root.querySelector(`[data-picker="${name}"]`); if (!el || el.classList.contains('picker-static')) return undefined;
     // Порядок отметок сохраняется: первый отмеченный исполнитель — основной.
-    return Array.from(el.querySelectorAll('[data-picker-value]:checked')).sort((a, b) => (Number(a.dataset.order) || 0) - (Number(b.dataset.order) || 0)).map(i => Number(i.value));
+    return Array.from(el.querySelectorAll('[data-picker-value]:checked')).sort((a, b) => (Number(a.dataset.order) || 0) - (Number(b.dataset.order) || 0)).map(i => (Number.isNaN(Number(i.value)) ? i.value : Number(i.value)));
   };
   let order = 0;
   document.addEventListener('change', (e) => {
@@ -1549,7 +1596,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const fmtSize = (n) => (n < 1024 ? `${n} Б` : n < 1048576 ? `${Math.round(n / 1024)} КБ` : `${(n / 1048576).toFixed(1)} МБ`);
   OB.fmtSize = fmtSize;
   /** target: { project_id } или { task_id, project_id }. */
-  OB.filesOf = (target) => (OB.state.attachments || []).filter(a => (target.task_id ? a.task_id === target.task_id : a.project_id === target.project_id && !a.task_id));
+  // Картинки из комментариев показываются в самих комментариях.
+  OB.filesOf = (target) => (OB.state.attachments || []).filter(a => (target.task_id ? a.task_id === target.task_id && !a.comment_id : a.project_id === target.project_id && !a.task_id));
   OB.filesHTML = function (target) {
     const files = OB.filesOf(target), offline = OB.mode === 'offline', me = OB.me();
     return `<div data-files>${files.map(a => { const u = OB.user(a.user_id); return `<div class="file-row">${OB.icon('file', 17)}<div class="grow" style="min-width:0"><div class="strong ellipsis">${OB.esc(a.name)}</div><div class="muted small">${fmtSize(a.size)} · ${OB.esc(u ? u.display_name : 'Пользователь удалён')} · ${OB.fmtDateTime(a.created_at)}</div></div>
@@ -1592,6 +1640,176 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       <div class="field"><label>Группы</label>${OB.pickerHTML('viewer-groups', OB.groupItems(groups), item.viewer_group_ids, { empty: 'Группы не выбраны' })}</div></div>`;
   };
   OB.readViewers = (root) => ({ viewer_user_ids: OB.readPicker(root, 'viewer-users') || [], viewer_group_ids: OB.readPicker(root, 'viewer-groups') || [] });
+})();
+
+</script>
+  <script>
+/* /js/comments.js */
+// Комментарии: ссылки и упоминания в тексте, подсказка имён после «@», картинки из буфера обмена.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const WORD = /[\p{L}\p{N}_]/u, MAX_IMAGE = 10 * 1024 * 1024, MAX_IMAGES = 10;
+
+  // ---------- текст ----------
+  /** Делит текст на обычные куски и упоминания. Правило то же, что на сервере (src/mentions.mjs). */
+  function splitMentions(text) {
+    const users = OB.state.users.map(u => ({ user: u, name: u.username.toLowerCase() })).sort((a, b) => b.name.length - a.name.length);
+    const low = text.toLowerCase(), out = []; let from = 0;
+    for (let i = low.indexOf('@'); i >= 0; i = low.indexOf('@', i + 1)) {
+      if (i && WORD.test(low[i - 1])) continue;
+      const m = users.find(x => low.startsWith(x.name, i + 1) && !WORD.test(low[i + 1 + x.name.length] || '')); if (!m) continue;
+      out.push(text.slice(from, i), m.user); from = i + 1 + m.name.length;
+    }
+    return out.concat(text.slice(from));
+  }
+  const mentionsHTML = (text) => splitMentions(text).map(p => (typeof p === 'string' ? OB.esc(p) : `<span class="mention ${OB.me() && p.id === OB.me().id ? 'me' : ''}" title="@${OB.esc(p.username)}">@${OB.esc(p.display_name)}</span>`)).join('');
+  const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"«»]+/g;
+  /** Текст комментария в HTML: ссылки «https://…» и «[название](https://…)», упоминания. */
+  OB.richText = function (text) {
+    text = String(text || ''); let html = '', from = 0;
+    for (const m of text.matchAll(LINK)) {
+      const url = m[2] || m[0].replace(/[.,;:!?)\]]+$/, '');
+      html += mentionsHTML(text.slice(from, m.index)) + `<a href="${OB.esc(url)}" target="_blank" rel="noopener noreferrer">${OB.esc(m[1] || url)}</a>`;
+      from = m.index + (m[2] ? m[0].length : url.length);
+    }
+    return html + mentionsHTML(text.slice(from));
+  };
+  /** Тот же текст без разметки: имена вместо логинов, адрес после названия ссылки. */
+  OB.plainText = (text) => splitMentions(String(text || '')).map(p => (typeof p === 'string' ? p : '@' + p.display_name)).join('').replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)');
+  /** Для текста, который уходит за пределы организации. */
+  OB.hideMentions = (text) => splitMentions(String(text || '')).map(p => (typeof p === 'string' ? p : '@сотрудник')).join('');
+
+  // ---------- подсказка после «@» ----------
+  /** people() возвращает пользователей, которых можно упомянуть здесь. */
+  OB.bindMentions = function (area, people) {
+    const box = document.createElement('div'); box.className = 'mention-list hidden'; box.setAttribute('role', 'listbox'); area.after(box);
+    let found = [], at = 0, start = -1;
+    const hide = () => { box.classList.add('hidden'); found = []; };
+    const draw = () => { box.innerHTML = found.map((u, i) => `<button type="button" role="option" class="${i === at ? 'active' : ''}" data-mention="${u.id}">${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)} <span class="muted small">@${OB.esc(u.username)}</span></span></button>`).join(''); box.classList.toggle('hidden', !found.length); };
+    const insert = (u) => {
+      const text = '@' + u.username + ' ', end = area.selectionStart; hide();
+      area.setRangeText(text, start, end, 'end'); area.focus(); area.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    area.addEventListener('input', () => {
+      const m = /(^|[^\p{L}\p{N}_])@([\p{L}\p{N}_.\- ]{0,30})$/u.exec(area.value.slice(0, area.selectionStart)); if (!m) { hide(); return; }
+      const q = m[2].toLowerCase(), me = OB.me().id; start = area.selectionStart - m[2].length - 1;
+      found = people().filter(u => u.active && u.id !== me && (!q || u.username.toLowerCase().startsWith(q) || ` ${u.display_name.toLowerCase()}`.includes(' ' + q))).slice(0, 6); at = 0; draw();
+    });
+    area.addEventListener('keydown', (e) => {
+      if (!found.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') at = (at + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length;
+      else if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === 'Tab') insert(found[at]);
+      else if (e.key === 'Escape') hide(); else return;
+      e.preventDefault(); e.stopImmediatePropagation(); if (found.length) draw();
+    });
+    // mousedown срабатывает раньше потери фокуса.
+    box.addEventListener('mousedown', (e) => { const b = e.target.closest('[data-mention]'); if (b) { e.preventDefault(); insert(found.find(u => u.id === Number(b.dataset.mention))); } });
+    area.addEventListener('blur', hide);
+  };
+  const audience = (ids) => OB.state.users.filter(u => u.role === 'admin' || ids.has(u.id));
+  /** Кому доступна задача: остальных упоминать нет смысла, уведомление им не придёт. */
+  OB.taskAudience = function (t) {
+    const members = OB.projectMembers(t.project_id), p = OB.project(t.project_id);
+    if (t.visibility !== 'restricted') return audience(new Set([p.lead_id, ...members.map(m => m.user_id)]));
+    return audience(new Set([p.lead_id, t.reporter_id, ...members.filter(m => m.role === 'manager').map(m => m.user_id), ...OB.assigneeIds(t), ...(t.control_ids || []), ...(t.viewer_user_ids || []), ...(t.viewer_group_ids || []).flatMap(OB.groupUserIds)]));
+  };
+  OB.topicAudience = (t) => audience(new Set([t.author_id, ...t.member_ids]));
+
+  // ---------- картинки ----------
+  // Картинки отдаются только по токену, поэтому загружаются запросом и показываются из памяти.
+  const cache = new Map();
+  OB.fetchImage = function (path) {
+    if (!cache.has(path)) {
+      const job = fetch(path, { headers: { Authorization: 'Bearer ' + OB.token } }).then(async r => { if (!r.ok) throw new Error('Не удалось загрузить изображение'); return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'image/png' })); });
+      job.then(url => { job.url = url; }, () => cache.delete(path)); cache.set(path, job);
+    }
+    return cache.get(path);
+  };
+  /** list: [{ path, name }] */
+  OB.imagesHTML = function (list) {
+    if (!list.length) return '';
+    if (OB.mode === 'offline') return `<div class="muted small mt-4">${OB.icon('file', 13)} ${list.map(i => OB.esc(i.name)).join(', ')} — изображения открываются на компьютере</div>`;
+    return `<div class="comment-images">${list.map(i => `<button type="button" class="comment-image" data-image="${OB.esc(i.path)}" data-name="${OB.esc(i.name)}" title="${OB.esc(i.name)}"><img alt="${OB.esc(i.name)}" ${cache.get(i.path)?.url ? `src="${cache.get(i.path).url}"` : ''}></button>`).join('')}</div>`;
+  };
+  OB.bindImages = function (root) {
+    root.querySelectorAll('[data-image]').forEach(b => {
+      const img = b.querySelector('img'), { image, name } = b.dataset;
+      if (!img.getAttribute('src')) OB.fetchImage(image).then(url => { img.src = url; }).catch(() => { b.textContent = 'Изображение недоступно'; });
+      b.onclick = async () => {
+        try {
+          const url = await OB.fetchImage(image);
+          OB.openModal({ title: name, size: 'xl', body: `<img class="image-full" src="${url}" alt="${OB.esc(name)}">`, footer: `<button class="btn" data-image-save>${OB.icon('download', 15)} Скачать</button>`,
+            onMount(el) { el.querySelector('[data-image-save]').onclick = async () => OB.download(name, await (await fetch(url)).blob()); } });
+        } catch (e) { OB.error(e); }
+      };
+    });
+  };
+
+  // ---------- поле ввода ----------
+  /** Черновик { text, images } живёт у вызывающего, поэтому переживает перерисовку экрана. */
+  OB.newDraft = () => ({ text: '', images: [] });
+  OB.draftEmpty = (d) => !d.text.trim() && !d.images.length;
+  OB.composerHTML = function ({ placeholder = 'Написать комментарий…', rows = 3, tools = '', attrs = '', sendAttrs = '' } = {}) {
+    const offline = OB.mode === 'offline', tool = (key, label, icon) => `<button type="button" class="btn btn-sm btn-ghost" data-composer-${key} title="${label}" aria-label="${label}">${icon}</button>`;
+    return `<div class="composer"><textarea class="textarea" data-composer-text rows="${rows}" maxlength="10000" placeholder="${placeholder}" ${attrs}></textarea><div class="composer-images" data-composer-images></div>
+      <div class="composer-bar">${tool('at', 'Упомянуть сотрудника', '<b>@</b>')}${offline ? '' : tool('image', 'Добавить изображение (или вставьте его: Ctrl+V)', OB.icon('image', 16))}${tool('link', 'Добавить ссылку', OB.icon('link', 15))}${tools}<button type="button" class="btn btn-primary btn-sm" data-composer-send ${sendAttrs}>${OB.icon('message', 14)} Отправить</button></div></div>`;
+  };
+  /** onSend({ body, images }) отправляет комментарий; при успехе черновик очищается. */
+  OB.bindComposer = function (root, draft, { people, onSend }) {
+    const box = root.querySelector('.composer'); if (!box) return;
+    const area = box.querySelector('[data-composer-text]'), strip = box.querySelector('[data-composer-images]'), on = (key, fn) => box.querySelector(`[data-composer-${key}]`)?.addEventListener('click', fn);
+    const drawImages = () => {
+      strip.innerHTML = draft.images.map((i, n) => `<span class="composer-image"><img src="${i.data}" alt="${OB.esc(i.name)}"><button type="button" data-drop-image="${n}" aria-label="Убрать изображение" title="Убрать">${OB.icon('x', 12)}</button></span>`).join('');
+      strip.querySelectorAll('[data-drop-image]').forEach(b => b.onclick = () => { draft.images.splice(Number(b.dataset.dropImage), 1); drawImages(); });
+    };
+    const addFiles = async (files) => {
+      try {
+        for (const f of files) {
+          if (draft.images.length >= MAX_IMAGES) throw new Error(`К одному комментарию можно приложить не больше ${MAX_IMAGES} изображений`);
+          if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) throw new Error('Подойдут изображения PNG, JPEG, GIF и WebP');
+          if (f.size > MAX_IMAGE) throw new Error(`«${f.name || 'Изображение'}» больше 10 МБ`);
+          draft.images.push({ name: f.name && f.name !== 'image.png' ? f.name : `Снимок ${OB.today()} ${new Date().toTimeString().slice(0, 8).replace(/:/g, '-')}.png`, data: await OB.readFile(f, 'dataurl') });
+        }
+      } catch (e) { OB.error(e); }
+      drawImages();
+    };
+    area.value = draft.text; drawImages();
+    OB.bindMentions(area, people);
+    area.addEventListener('input', () => { draft.text = area.value; });
+    area.addEventListener('paste', (e) => {
+      const files = Array.from(e.clipboardData?.items || []).filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean);
+      // Word и Excel кладут в буфер и текст, и его картинку: в этом случае нужен текст.
+      if (!files.length || e.clipboardData.getData('text/plain')) return;
+      e.preventDefault();
+      if (OB.mode === 'offline') OB.toast('Изображения добавляются на компьютере', 'error'); else addFiles(files);
+    });
+    on('at', () => { const i = area.selectionStart, gap = i && !/\s/.test(area.value[i - 1]) ? ' @' : '@'; area.focus(); area.setRangeText(gap, i, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input', { bubbles: true })); });
+    on('image', async () => addFiles(await OB.pickFile('image/png,image/jpeg,image/gif,image/webp', true)));
+    on('link', () => {
+      const selected = area.value.slice(area.selectionStart, area.selectionEnd), from = area.selectionStart, to = area.selectionEnd;
+      OB.openModal({ title: 'Ссылка', size: 'sm', body: `<div class="field"><label>Адрес <span class="req">*</span></label><input class="input" data-link-url placeholder="https://"></div><div class="field mt-12"><label>Название</label><input class="input" data-link-name value="${OB.esc(selected)}" placeholder="Можно не заполнять"></div>`,
+        footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-link-add>Добавить</button>',
+        onMount(el, close) {
+          el.querySelector('[data-link-url]').focus();
+          el.querySelector('[data-link-add]').onclick = () => {
+            let url = el.querySelector('[data-link-url]').value.trim(); const name = el.querySelector('[data-link-name]').value.trim().replace(/[[\]]/g, '');
+            if (url && !/^https?:\/\//i.test(url)) url = 'http://' + url;
+            if (!/^https?:\/\/[^\s/]+/i.test(url) || /\s/.test(url)) { OB.toast('Укажите адрес ссылки', 'error'); return; }
+            url = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/^https?/i, x => x.toLowerCase());
+            close(); area.setRangeText(name && name !== url ? `[${name}](${url}) ` : url + ' ', from, to, 'end'); area.focus(); area.dispatchEvent(new Event('input', { bubbles: true }));
+          };
+        } });
+    });
+    const send = async () => {
+      if (OB.draftEmpty(draft)) { area.focus(); return; }
+      const btn = box.querySelector('[data-composer-send]'); if (btn.disabled) return; btn.disabled = true;
+      const sent = { body: draft.text.trim(), images: draft.images.slice() };
+      try { await onSend(sent, () => { draft.text = ''; draft.images = []; }); } catch (e) { btn.disabled = false; OB.error(e); }
+    };
+    on('send', send);
+    area.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send(); });
+  };
 })();
 
 </script>
@@ -1724,14 +1942,23 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const TEXT = {
     assigned: ['user', 'назначил(а) вам задачу'], review: ['check', 'передал(а) задачу вам на проверку'],
     started: ['clock', 'принял(а) задачу в работу'], done: ['check', 'завершил(а) задачу'],
+    mention: ['message', 'упомянул(а) вас в комментарии:'], topic_added: ['message', 'добавил(а) вас в обсуждение'], topic_closed: ['check', 'завершил(а) обсуждение'], topic_due: ['clock', 'Подошёл срок обсуждения:'],
   };
+  /** О чём уведомление: { key, title, open }. */
+  function target(n) {
+    if (n.topic_id) { const t = (OB.state.topics || []).find(x => x.id === n.topic_id); return { key: '', title: t ? t.title : 'Тема недоступна', open: () => { location.hash = '#/topics?topic=' + n.topic_id; } }; }
+    if (n.feedback_id) { const f = (OB.state.feedback || []).find(x => x.id === n.feedback_id); return { key: '', title: f ? f.title : 'Обращение удалено', open: () => { if (f) OB.openFeedback(f.id); } }; }
+    const t = OB.task(n.task_id); return { key: t ? t.key : '', title: t ? t.title : 'Задача недоступна', open: () => OB.openTask(n.task_id, { onChanged: () => OB.rerender() }) };
+  }
+  const actor = (n) => (n.kind === 'topic_due' ? '' : n.actor_name || 'Система');
   const list = () => (OB.state && OB.state.notifications) || [];
   const unread = () => list().filter(n => !n.read_at);
-  const phrase = (n) => { const t = OB.task(n.task_id); return `${n.actor_name || 'Система'} ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]} ${t ? `${t.key} · ${t.title}` : ''}`; };
+  const phrase = (n) => { const t = target(n); return `${actor(n)} ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]} ${t.key ? t.key + ' · ' : ''}${t.title}`.trim(); };
   let lastSeen = null, owner = null;
 
   /** Обновляет счётчик на колокольчике и в заголовке вкладки; о новых уведомлениях сообщает всплывающим текстом. */
   OB.updateBell = function () {
+    OB.updateTopicCount();
     const bell = document.getElementById('bell-btn'), me = OB.me(); if (!bell || !me) return;
     const n = unread().length, max = Math.max(0, ...list().map(x => x.id));
     bell.querySelector('.bell-count').textContent = n > 99 ? '99+' : n; bell.querySelector('.bell-count').classList.toggle('hidden', !n);
@@ -1748,10 +1975,10 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const items = list();
     OB.openModal({
       title: 'Уведомления', size: 'md',
-      body: `${items.length ? `<div class="notify-list">${items.map(n => { const t = OB.task(n.task_id); return `<button type="button" class="notify-row ${n.read_at ? '' : 'unread'}" data-notify="${n.id}">${OB.icon((TEXT[n.kind] || ['info'])[0], 16)}<span class="grow"><b>${OB.esc(n.actor_name || 'Система')}</b> ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]}<br><span class="task-key">${OB.esc(t ? t.key : '')}</span> ${OB.esc(t ? t.title : 'Задача недоступна')}</span><span class="muted small nowrap">${OB.timeAgo(n.created_at)}</span></button>`; }).join('')}</div>` : OB.emptyState('check', 'Уведомлений нет', 'Здесь появятся назначенные вам задачи, задачи на проверку, а у руководителей — ещё начало и завершение задач.')}
+      body: `${items.length ? `<div class="notify-list">${items.map(n => { const t = target(n); return `<button type="button" class="notify-row ${n.read_at ? '' : 'unread'}" data-notify="${n.id}">${OB.icon((TEXT[n.kind] || ['info'])[0], 16)}<span class="grow"><b>${OB.esc(actor(n))}</b> ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]}<br>${t.key ? `<span class="task-key">${OB.esc(t.key)}</span> ` : ''}${OB.esc(t.title)}</span><span class="muted small nowrap">${OB.timeAgo(n.created_at)}</span></button>`; }).join('')}</div>` : OB.emptyState('check', 'Уведомлений нет', 'Здесь появятся назначенные вам задачи, задачи на проверку, а у руководителей — ещё начало и завершение задач.')}
         ${items.some(n => !n.read_at) ? '<div class="modal-foot modal-foot-inline"><button class="btn" data-notify-all>Отметить все прочитанными</button></div>' : ''}`,
       onMount(el, close) {
-        el.querySelectorAll('[data-notify]').forEach(b => b.onclick = () => { const n = items.find(x => x.id === Number(b.dataset.notify)); close(); if (!n.read_at) markRead([n.id]); OB.openTask(n.task_id, { onChanged: () => OB.rerender() }); });
+        el.querySelectorAll('[data-notify]').forEach(b => b.onclick = () => { const n = items.find(x => x.id === Number(b.dataset.notify)); close(); if (!n.read_at) markRead([n.id]); target(n).open(); });
         el.querySelector('[data-notify-all]')?.addEventListener('click', () => { close(); markRead(); });
       },
     });
@@ -1862,6 +2089,81 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       ['xl/styles.xml', styles.xml()],
       ...bodies.map((b, i) => [`xl/worksheets/sheet${i + 1}.xml`, b]),
     ]);
+  };
+})();
+
+</script>
+  <script>
+/* /js/pdf.js */
+// Файл PDF без внешних библиотек: страницы рисуются на холсте, поэтому кириллица и эмодзи видны на любом устройстве.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const W = 794, H = 1123, M = 56, SCALE = 2, FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+
+  OB.pdfWriter = function () {
+    const pages = []; let g = null, y = 0, busy = Promise.resolve();
+    const font = (o) => { g.font = `${o.bold ? 700 : 400} ${o.size}px ${FONT}`; g.fillStyle = o.color || '#101828'; };
+    function finish() {
+      if (!g) return;
+      const canvas = g.canvas, n = pages.length; font({ size: 10, color: '#667085' }); g.textAlign = 'right'; g.fillText(`Страница ${n + 1}`, W - M, H - 28);
+      pages.push(null); g = null;
+      busy = busy.then(() => new Promise((ok, fail) => canvas.toBlob(async b => { if (!b) { fail(new Error('Не удалось создать страницу PDF')); return; } pages[n] = new Uint8Array(await b.arrayBuffer()); canvas.width = canvas.height = 0; ok(); }, 'image/jpeg', 0.9)));
+    }
+    function start() {
+      finish(); const c = document.createElement('canvas'); c.width = W * SCALE; c.height = H * SCALE; g = c.getContext('2d');
+      g.scale(SCALE, SCALE); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textBaseline = 'alphabetic'; y = M;
+    }
+    const room = (h) => { if (!g || y + h > H - M) start(); };
+    /** Разбивает строку по ширине; слово длиннее строки (например, адрес) переносится по символам. */
+    function wrap(text, width) {
+      const out = [];
+      for (const line of String(text).split(/\r?\n/)) {
+        let cur = '';
+        for (const word of line.split(/(\s+)/)) {
+          if (g.measureText(cur + word).width <= width) { cur += word; continue; }
+          if (cur.trim()) out.push(cur.trimEnd()); cur = '';
+          for (const ch of Array.from(word.trimStart())) { if (g.measureText(cur + ch).width > width) { out.push(cur); cur = ''; } cur += ch; }
+        }
+        out.push(cur.trimEnd());
+      }
+      return out;
+    }
+    return {
+      text(value, { size = 14, bold = false, color, indent = 0, gap = 0 } = {}) {
+        const lh = Math.round(size * 1.45); room(lh); font({ size, bold, color });
+        for (const line of wrap(value, W - 2 * M - indent)) { room(lh); font({ size, bold, color }); g.textAlign = 'left'; g.fillText(line, M + indent, y + size); y += lh; }
+        y += gap;
+      },
+      line(gap = 12) { room(gap * 2); y += gap; g.fillStyle = '#d5dbe8'; g.fillRect(M, y, W - 2 * M, 1); y += gap; },
+      space(h) { y += h; },
+      keep(h) { room(h); },
+      async image(url, { indent = 0, max = 300 } = {}) {
+        const img = new Image(); await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('Не удалось открыть изображение')); img.src = url; });
+        const k = Math.min(1, (W - 2 * M - indent) / img.naturalWidth, max / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+        room(h + 8); g.drawImage(img, M + indent, y + 4, w, h); y += h + 12;
+      },
+      async blob() {
+        if (!g && !pages.length) start(); finish(); await busy;
+        const enc = new TextEncoder(), parts = [], offsets = []; let size = 0;
+        const put = (x) => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); size += b.length; };
+        const object = (n, ...body) => { offsets[n] = size; put(`${n} 0 obj\n`); body.forEach(put); put('\nendobj\n'); };
+        const n = pages.length, pw = (W * 0.75).toFixed(2), ph = (H * 0.75).toFixed(2);
+        put('%PDF-1.4\n'); put(new Uint8Array([37, 226, 227, 207, 211, 10]));
+        object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+        object(2, `<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
+        pages.forEach((jpg, i) => {
+          const id = 3 + i * 3, draw = `q ${pw} 0 0 ${ph} 0 0 cm /I Do Q`;
+          object(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /I ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`);
+          object(id + 1, `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+          object(id + 2, `<< /Type /XObject /Subtype /Image /Width ${W * SCALE} /Height ${H * SCALE} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`, jpg, '\nendstream');
+        });
+        const xref = size, count = 3 + n * 3;
+        put(`xref\n0 ${count}\n0000000000 65535 f \n`); for (let i = 1; i < count; i++) put(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+        put(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+        return new Blob(parts, { type: 'application/pdf' });
+      },
+    };
   };
 })();
 
@@ -2027,7 +2329,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     let dirty = false;
     let closingAfterSave = false;
     // Правки сравниваются с тем, что пользователь видел в форме, а не с состоянием, обновлённым в фоне.
-    let baseTask = null, detailsEl = null, titleDraft = '', commentDraft = '';
+    let baseTask = null, detailsEl = null, titleDraft = '', commentDraft = OB.newDraft();
     let fullHistory = null;
     const snapshot = (t) => JSON.parse(JSON.stringify(t));
     const ref = OB.openModal({
@@ -2038,8 +2340,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 
     function getTask() { return OB.task(taskId) || firstTask; }
     function closeDrawer() {
-      if ((dirty || commentDraft.trim()) && !closingAfterSave) {
-        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; commentDraft = ''; ref.close(); } });
+      if ((dirty || !OB.draftEmpty(commentDraft)) && !closingAfterSave) {
+        OB.confirm({ title: 'Закрыть без сохранения?', text: 'Несохранённые изменения будут потеряны.', confirmText: 'Закрыть', danger: true }).then(ok => { if (ok) { dirty = false; commentDraft = OB.newDraft(); ref.close(); } });
       } else ref.close();
     }
 
@@ -2053,7 +2355,6 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         if (activeTab === 'details' && detailsEl) ref.dialog.querySelector('.drawer-body').replaceWith(detailsEl);
       }
       if (activeTab === 'details') detailsEl = ref.dialog.querySelector('.drawer-body');
-      const commentInput = ref.dialog.querySelector('[data-role="comment-input"]'); if (commentInput) commentInput.value = commentDraft;
       bind();
       if (dirty) markDirty();
     }
@@ -2099,9 +2400,9 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         const list = comments.map(c => {
           const u = OB.user(c.user_id);
           const canDel = editable && (OB.isAdmin() || (OB.me() && c.user_id === OB.me().id));
-          return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${esc(c.body)}</div></div></div>`;
+          return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.richText(c.body)}</div>${OB.imagesHTML((OB.state.attachments || []).filter(a => a.comment_id === c.id).map(a => ({ path: '/api/attachments/' + a.id, name: a.name })))}</div></div>`;
         }).join('');
-        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div>` : ''}</div></div>`;
+        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow">${OB.composerHTML({ attrs: 'data-role="comment-input"', sendAttrs: 'data-role="add-comment"' })}</div></div>` : ''}</div></div>`;
       } else if (tab === 'files') {
         body = `<div class="drawer-body"><div class="section-title mb-8">Файлы задачи</div>${OB.filesHTML({ task_id: task.id, project_id: task.project_id })}</div>`;
       } else if (tab === 'links') {
@@ -2165,7 +2466,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
       if (!OB.canEditTask(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { if (!(canEdit(task) && i.dataset.builtin === 'status')) i.disabled = true; });
       el.querySelector('[data-role="move-task"]')?.addEventListener('click', () => { if (dirty) { OB.toast('Сначала сохраните изменения в карточке', 'error'); return; } moveTask(task, () => { fullHistory = null; render(); }); });
-      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.dataset.role === 'comment-input') { inp.addEventListener('input', () => { commentDraft = inp.value; }); return; } if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
+      el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.closest('.composer')) return; if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
       el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
       el.querySelector('[data-role="delete-task"]')?.addEventListener('click', () => deleteTask());
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
@@ -2176,8 +2477,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       el.querySelector('[data-role="save-access"]')?.addEventListener('click', async () => {
         try { await OB.api('PATCH', '/api/tasks/' + task.id, { visibility: el.querySelector('[name="task-visibility"]:checked').value, ...OB.readViewers(el) }); fullHistory = null; await OB.refresh(); render(); OB.success('Видимость задачи сохранена'); } catch (e) { OB.error(e); }
       });
-      el.querySelector('[data-role="add-comment"]')?.addEventListener('click', addComment);
-      el.querySelector('[data-role="comment-input"]')?.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') addComment(); });
+      OB.bindImages(el); OB.bindComposer(el, commentDraft, { people: () => OB.taskAudience(task), onSend: addComment });
       el.querySelectorAll('[data-delete-comment]').forEach(btn => btn.onclick = async () => {
         const ok = await OB.confirm({ title: 'Удалить комментарий?', text: 'Это действие нельзя отменить.', confirmText: 'Удалить' });
         if (!ok) return;
@@ -2227,23 +2527,21 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       }
     }
 
-    async function addComment() {
-      const ta = ref.dialog.querySelector('[data-role="comment-input"]'); if (!ta) return;
-      const body = ta.value.trim(); if (!body) { ta.focus(); return; }
-      try { await OB.api('POST', `/api/tasks/${taskId}/comments`, { body }); commentDraft = ''; fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender(); }
-      catch (e) { OB.error(e); }
+    async function addComment(body, clear) {
+      await OB.api('POST', `/api/tasks/${taskId}/comments`, body); clear();
+      fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender();
     }
 
     async function deleteTask() {
       const task = getTask();
       const ok = await OB.confirm({ title: 'Удалить задачу?', html: `Задача <b>${esc(task.key)} — ${esc(task.title)}</b> будет удалена вместе с комментариями и историей. Это действие нельзя отменить.`, confirmText: 'Удалить задачу' });
       if (!ok) return;
-      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; commentDraft = ''; ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
+      try { await OB.api('DELETE', '/api/tasks/' + task.id); closingAfterSave = true; dirty = false; commentDraft = OB.newDraft(); ref.close(); await OB.refresh(); OB.success('Задача удалена'); OB.rerender && OB.rerender(); }
       catch (e) { OB.error(e); }
     }
 
     render();
-    OB.refresh().then(() => { if (!dirty && !commentDraft && OB.task(taskId) && OB.task(taskId).updated_at !== baseTask.updated_at) render(); }).catch(() => {});
+    OB.refresh().then(() => { if (!dirty && OB.draftEmpty(commentDraft) && OB.task(taskId) && OB.task(taskId).updated_at !== baseTask.updated_at) render(); }).catch(() => {});
     if (activeTab === 'history') loadHistory();
   }
 
@@ -2431,8 +2729,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         return list.length ? list.map(compactTaskHTML).join('') : `<div class="empty-state" style="padding:24px 8px"><div class="empty-icon">${OB.icon('smile', 24)}</div><p>На вас нет активных задач. Отличный момент, чтобы запланировать следующую.</p></div>`;
       }
       case 'status_chart': {
-        const statuses = OB.projectStatuses(w.config.project_id).filter(s => !w.config.project_id || s.project_id === Number(w.config.project_id));
-        const groups = statuses.map(s => ({ label: s.name, value: tasks.filter(t => t.status_id === s.id).length, color: s.color })).filter(g => g.value > 0);
+        const statuses = OB.mergeStatuses(w.config.project_id ? OB.projectStatuses(w.config.project_id) : OB.state.statuses);
+        const groups = statuses.map(s => ({ label: s.name, value: tasks.filter(t => s.ids.has(t.status_id)).length, color: s.color })).filter(g => g.value > 0);
         if (!groups.length) return `<div class="empty-state" style="padding:24px 8px"><p>Пока нет задач для построения диаграммы.</p></div>`;
         return `<div class="donut-wrap">${OB.donut(groups, { total: tasks.length, label: 'задач' })}${OB.donutLegend(groups)}</div>`;
       }
@@ -2639,7 +2937,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (filters.view === 'mine') list = list.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t));
     if (filters.view === 'overdue') list = list.filter(t => OB.isOverdue(t));
     if (filters.view === 'done') list = list.filter(t => OB.isDone(t));
-    if (filters.status) list = list.filter(t => t.status_id === Number(filters.status));
+    if (filters.status) list = list.filter(t => OB.statusKey(OB.status(t.status_id)) === filters.status);
     if (filters.assignee === 'none') list = list.filter(t => !OB.assigneeIds(t).length);
     else if (filters.assignee) list = list.filter(t => OB.isAssignee(t, filters.assignee));
     if (filters.priority) list = list.filter(t => t.priority === filters.priority);
@@ -2675,7 +2973,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (ctx.query && ctx.query.view && ['all', 'mine', 'overdue', 'done'].includes(ctx.query.view)) filters.view = ctx.query.view;
     const list = getFiltered();
     const visible = list.slice(0, filters.limit);
-    const statuses = filters.project ? OB.projectStatuses(filters.project) : OB.state.statuses;
+    const statuses = OB.mergeStatuses(filters.project ? OB.projectStatuses(filters.project) : OB.state.statuses);
     const tabs = [['all', 'Все задачи'], ['mine', 'Мои задачи'], ['overdue', 'Просроченные'], ['done', 'Выполненные']];
     const today = OB.today();
     root.innerHTML = `
@@ -2687,7 +2985,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         <div class="segmented">${tabs.map(([k, l]) => `<button class="${filters.view === k ? 'active' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
         <div class="search-box"><span class="icon">${OB.icon('search', 15)}</span><input class="input" data-filter="search" placeholder="Поиск по задачам…" value="${OB.esc(filters.search)}"></div>
         <select class="select" data-filter="project">${OB.projectOptions(filters.project, 'Все проекты')}</select>
-        <select class="select" data-filter="status">${OB.optionsHTML(statuses.map(s => ({ value: s.id, label: s.name })), filters.status, 'Все статусы')}</select>
+        <select class="select" data-filter="status">${OB.optionsHTML(statuses.map(s => ({ value: s.key, label: s.name })), filters.status, 'Все статусы')}</select>
         <select class="select" data-filter="assignee">${OB.userOptions(filters.assignee, 'Все исполнители')}<option value="none" ${filters.assignee === 'none' ? 'selected' : ''}>Без исполнителя</option></select>
         <select class="select" data-filter="priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([v, m]) => ({ value: v, label: m.label })), filters.priority, 'Любой приоритет')}</select>
         <select class="select" data-filter="sort">${OB.optionsHTML([['due', 'Сначала по сроку'], ['priority', 'По приоритету'], ['updated', 'Недавно изменённые'], ['created', 'Новые'], ['key', 'По ключу']].map(([v, l]) => ({ value: v, label: l })), filters.sort)}</select>
@@ -2846,7 +3144,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const depts = OB.state.departments.filter(d => admin || OB.state.department_members.some(m => m.department_id === d.id && m.user_id === me.id));
     if (!depts.length) { OB.toast('Вы не состоите ни в одном отделе. Попросите администратора добавить вас в отдел.', 'error', 4500); return; }
     const ref = OB.openModal({
-      title: 'Новый проект', sub: 'Проект создаётся внутри отдела и получает стандартные статусы и поля', size: 'lg',
+      title: 'Новый проект', sub: me.role === 'member' ? 'Проект видят только участники его команды. Вы получаете полные права на проект и все его задачи' : 'Проект создаётся внутри отдела и получает стандартные статусы и поля', size: 'lg',
       body: `<form data-form="project-create"><div class="form-grid">
         <div class="field"><label>Отдел <span class="req">*</span></label><select class="select" name="department_id">${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), depts[0].id)}</select></div>
         <div class="field"><label>Код проекта <span class="req">*</span></label><input class="input" name="key" placeholder="Например, ОТДЕЛ-1" maxlength="12" required style="text-transform:uppercase"><span class="hint">До 12 любых символов. Используется в ключах задач: ОТДЕЛ-1-15.</span></div>
@@ -3163,11 +3461,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     history.replaceState(null, '', '#/boards' + (ids.length ? '?project=' + ids.join(',') : ''));
   }
 
-  /** Колонки доски. Одноимённые статусы разных проектов одной категории сливаются в одну колонку. */
+  /** Колонки доски. Одноимённые статусы разных проектов сливаются в одну колонку, даже если их категории различаются. */
   function columnsOf(ids) {
     const map = new Map();
     for (const pid of ids) OB.projectStatuses(pid).forEach((s, i) => {
-      const key = ids.length > 1 ? `${s.category}|${s.name.trim().toLowerCase()}` : String(s.id);
+      const key = ids.length > 1 ? OB.statusKey(s) : String(s.id);
       if (!map.has(key)) map.set(key, { name: s.name, color: s.color, category: s.category, order: i, wip_limit: ids.length > 1 ? null : s.wip_limit, statuses: new Map(), ids: new Set() });
       const col = map.get(key); if (!col.statuses.has(pid)) col.statuses.set(pid, s.id); col.ids.add(s.id); col.order = Math.max(col.order, i);
     });
@@ -3266,7 +3564,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     bodyBox.innerHTML = `
       ${visibleTasks.length || totalAll === 0 ? `<div class="${board.swimlane === 'none' ? 'board-wrap' : 'swimlanes'}">
         ${board.swimlane === 'none' ? columns.map(s => columnHtml(s, visibleTasks.filter(t => s.ids.has(t.status_id)))).join('')
-          : lanes.map(l => `<div class="swimlane-title"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${OB.esc(l.color || '#5b5bd6')};display:inline-block"></span>${OB.esc(l.label)}<span class="pill-count">${l.tasks.length}</span></div><div class="swimlane-cols">${(l.columns || columns).map(s => columnHtml(s, l.tasks.filter(t => s.ids.has(t.status_id)), l.columns && l.key)).join('')}</div>`).join('')}
+          : lanes.map((l, i) => `<div class="swimlane-title" ${l.columns ? `data-lane="${l.key}"` : ''}><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${OB.esc(l.color || '#5b5bd6')};display:inline-block"></span>${OB.esc(l.label)}<span class="pill-count">${l.tasks.length}</span>${l.columns && lanes.length > 1 ? `<span class="lane-move"><button type="button" class="icon-btn" data-lane-move="-1" title="Поднять проект" aria-label="Поднять проект" ${i ? '' : 'disabled'}>${OB.icon('chevronUp', 16)}</button><button type="button" class="icon-btn" data-lane-move="1" title="Опустить проект" aria-label="Опустить проект" ${i < lanes.length - 1 ? '' : 'disabled'}>${OB.icon('chevronDown', 16)}</button></span>` : ''}</div><div class="swimlane-cols">${(l.columns || columns).map(s => columnHtml(s, l.tasks.filter(t => s.ids.has(t.status_id)), l.columns && l.key)).join('')}</div>`).join('')}
       </div>` : OB.emptyState('filter', 'Под фильтр не попала ни одна задача', 'Измените исполнителя, приоритет или поисковый запрос. Очистить фильтры можно кнопкой ниже.', `<button class="btn mt-8" data-action="clear-board-filters">${OB.icon('x', 14)} Сбросить фильтры</button>`)}
       <div class="gantt-legend"><span><i style="background:#fff;border:1px solid var(--line)"></i> Карточка открывается по клику</span><span>${OB.icon('grip', 13)} Перетаскивание карточки меняет статус</span>${OB.mode === 'offline' ? '<span>USB-режим: изменения сохраняются на устройстве</span>' : ''}</div>`;
 
@@ -3281,6 +3579,12 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     root.querySelectorAll('[data-add-to]').forEach(b => b.onclick = () => { const col = columns[b.dataset.addTo], to = Number(b.dataset.addProject); OB.openTask(null, { projectId: to, statusId: col.statuses.get(to), onChanged: () => OB.rerender() }); });
     root.querySelector('[data-action="board-edit"]')?.addEventListener('click', () => openBoardEditor(pid, board, root));
     root.querySelector('[data-action="new-board"]')?.addEventListener('click', () => openBoardEditor(pid, null, root));
+    // Порядок дорожек — это порядок выбранных проектов; он запоминается в браузере.
+    root.querySelectorAll('[data-lane-move]').forEach(b => b.onclick = () => {
+      const id = Number(b.closest('[data-lane]').dataset.lane), step = Number(b.dataset.laneMove), next = ids.slice(), i = next.indexOf(id);
+      next.splice(i, 1); next.splice(i + step, 0, id); select(next); draw(root);
+      const same = root.querySelector(`[data-lane="${id}"] [data-lane-move="${step}"]`); same.closest('[data-lane]').scrollIntoView({ block: 'nearest' }); if (!same.disabled) same.focus();
+    });
     root.querySelectorAll('[data-card-id]').forEach(card => {
       card.addEventListener('click', (e) => { if (e.target.closest('select, button')) return; OB.openTask(Number(card.dataset.cardId), { onChanged: () => OB.rerender() }); });
       card.addEventListener('keydown', (e) => { if (e.key === 'Enter') OB.openTask(Number(card.dataset.cardId), { onChanged: () => OB.rerender() }); });
@@ -3794,7 +4098,13 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const METRIC_LABELS = { count: 'Количество задач', estimate: 'Оценка, часы', spent: 'Затрачено, часы', auto: 'Время в работе (авто), часы' };
 
   function accessibleReports() { const me = OB.me(); return OB.state.reports.filter(r => r.owner_id === me.id || r.shared || OB.isAdmin()); }
-  function defaultConfig() { return { project_id: null, group_by: 'status', metric: 'count', chart: 'doughnut', filters: { assignee_id: null, priority: null, date_from: null, date_to: null } }; }
+  function defaultConfig() { return { project_id: null, group_by: 'status', metric: 'count', chart: 'doughnut', filters: { assignee_ids: [], priorities: [], date_from: null, date_to: null } }; }
+  /** Настройки сохранённого отчёта. До 1.6.0 в фильтрах был один исполнитель и один приоритет. */
+  function readConfig(saved = {}) {
+    const { assignee_id, priority, ...f } = deepCopy(saved.filters || {});
+    if (!f.assignee_ids) f.assignee_ids = assignee_id ? [Number(assignee_id)] : []; if (!f.priorities) f.priorities = priority ? [priority] : [];
+    return { ...defaultConfig(), ...deepCopy(saved), filters: { ...defaultConfig().filters, ...f } };
+  }
   function deepCopy(x) { return JSON.parse(JSON.stringify(x)); }
 
   function ensureState() {
@@ -3802,7 +4112,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (state.initialized && state.selectedId && !reports.some(r => r.id === state.selectedId)) { state.selectedId = null; state.config = defaultConfig(); state.name = 'Новый отчёт'; }
     if (!state.initialized) {
       state.initialized = true;
-      if (reports.length) { const r = reports[0]; state.selectedId = r.id; state.config = { ...defaultConfig(), ...deepCopy(r.config), filters: { ...defaultConfig().filters, ...(r.config.filters || {}) } }; state.name = r.name; }
+      if (reports.length) { const r = reports[0]; state.selectedId = r.id; state.config = readConfig(r.config); state.name = r.name; }
       else { state.selectedId = null; state.config = defaultConfig(); state.name = 'Новый отчёт'; }
     }
     if (!state.config) state.config = defaultConfig();
@@ -3813,8 +4123,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const c = state.config; const f = c.filters || {};
     let list = OB.state.tasks.filter(t => !t.archived);
     if (c.project_id) list = list.filter(t => t.project_id === Number(c.project_id));
-    if (f.assignee_id) list = list.filter(t => OB.isAssignee(t, f.assignee_id));
-    if (f.priority) list = list.filter(t => t.priority === f.priority);
+    if (f.assignee_ids.length) list = list.filter(t => f.assignee_ids.some(id => (id === 'none' ? !OB.assigneeIds(t).length : OB.isAssignee(t, id))));
+    if (f.priorities.length) list = list.filter(t => f.priorities.includes(t.priority));
     if (f.date_from) list = list.filter(t => t.due_date && t.due_date >= f.date_from);
     if (f.date_to) list = list.filter(t => t.due_date && t.due_date <= f.date_to);
     return list;
@@ -3829,10 +4139,12 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   /** Задача с несколькими исполнителями учитывается у каждого. */
   function groupInfos(t, groupBy) {
     const users = groupBy === 'assignee' ? OB.assignees(t) : [];
-    return users.length ? users.map(u => ({ key: 'u' + u.id, label: u.display_name, color: u.color || '#6366f1' })) : [groupInfo(t, groupBy)];
+    // Если выбраны исполнители, остальные участники тех же задач в отчёт не попадают.
+    const chosen = state.config.filters.assignee_ids, shown = chosen.length ? users.filter(u => chosen.includes(u.id)) : users;
+    return shown.length ? shown.map(u => ({ key: 'u' + u.id, label: u.display_name, color: u.color || '#6366f1' })) : [groupInfo(t, groupBy)];
   }
   function groupInfo(t, groupBy) {
-    if (groupBy === 'status') { const s = OB.status(t.status_id); return { key: 's' + t.status_id, label: s ? s.name : 'Без статуса', color: s ? s.color : '#94a3b8' }; }
+    if (groupBy === 'status') { const s = OB.status(t.status_id); return { key: 's' + OB.statusKey(s), label: s ? s.name : 'Без статуса', color: s ? s.color : '#94a3b8' }; }
     if (groupBy === 'assignee') return { key: 'none', label: 'Без исполнителя', color: '#94a3b8' };
     if (groupBy === 'priority') { const m = OB.PRIORITIES[t.priority] || OB.PRIORITIES.normal; return { key: t.priority, label: m.label, color: m.color }; }
     if (groupBy === 'project') { const p = OB.project(t.project_id); return p ? { key: 'p' + p.id, label: p.name, color: p.color || '#6366f1' } : { key: 'none', label: 'Без проекта', color: '#94a3b8' }; }
@@ -3863,6 +4175,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const totalSpent = tasks.reduce((s, t) => s + (Number(t.spent_minutes) || 0), 0) / 60;
     const selected = state.selectedId ? reports.find(r => r.id === state.selectedId) : null;
     const canEditSelected = !selected || selected.owner_id === OB.me().id || OB.isAdmin();
+    const people = [{ value: 'none', label: 'Без исполнителя' }, ...OB.userItems(OB.state.users.filter(u => u.active || c.filters.assignee_ids.includes(u.id)))];
     const chart = renderChart(groups, c);
     const table = renderTable(groups, c);
     root.innerHTML = `
@@ -3878,8 +4191,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
           <div class="field"><label>Метрика диаграммы</label><select class="select" data-cfg="metric">${OB.optionsHTML(Object.entries(METRIC_LABELS).map(([k, l]) => ({ value: k, label: l })), c.metric)}</select></div>
           <div class="field"><label>Тип визуализации</label><select class="select" data-cfg="chart">${OB.optionsHTML([{ value: 'doughnut', label: 'Кольцевая диаграмма' }, { value: 'bar', label: 'Столбчатая диаграмма' }, { value: 'table', label: 'Только таблица' }], c.chart)}</select></div>
           <div class="divider"></div><div class="eyebrow mb-8">Фильтры</div>
-          <div class="field"><label>Исполнитель</label><select class="select" data-cfg="f.assignee_id">${OB.userOptions(c.filters.assignee_id, 'Все исполнители')}</select></div>
-          <div class="field"><label>Приоритет</label><select class="select" data-cfg="f.priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([v, m]) => ({ value: v, label: m.label })), c.filters.priority, 'Любой приоритет')}</select></div>
+          <div class="field"><label>Исполнитель</label>${OB.pickerHTML('report-assignees', people, c.filters.assignee_ids, { empty: 'Все исполнители', open: state.open === 'report-assignees' })}</div>
+          <div class="field"><label>Приоритет</label>${OB.pickerHTML('report-priorities', Object.entries(OB.PRIORITIES).map(([value, m]) => ({ value, label: m.label })), c.filters.priorities, { empty: 'Любой приоритет', open: state.open === 'report-priorities' })}</div>
           <div class="field"><label>Срок с</label><input type="date" class="input" data-cfg="f.date_from" value="${OB.esc(c.filters.date_from || '')}"></div>
           <div class="field"><label>Срок по</label><input type="date" class="input" data-cfg="f.date_to" value="${OB.esc(c.filters.date_to || '')}"></div>
           <div class="field"><label>Быстрый период по сроку</label><select class="select" data-role="period-preset">${OB.optionsHTML([{ value: '', label: 'Произвольный / все' }, { value: 'overdue', label: 'Просроченные на сегодня' }, { value: 'today', label: 'Срок сегодня' }, { value: 'week', label: 'Ближайшие 7 дней' }, { value: 'month', label: 'Текущий месяц' }], '')}</select></div>
@@ -3901,18 +4214,23 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         </div>
       </div>`;
 
-    root.querySelectorAll('[data-report-id]').forEach(b => b.onclick = () => { const r = reports.find(x => x.id === Number(b.dataset.reportId)); if (!r) return; state.selectedId = r.id; state.name = r.name; state.config = { ...defaultConfig(), ...deepCopy(r.config || {}), filters: { ...defaultConfig().filters, ...((r.config || {}).filters || {}) } }; render(root); });
+    root.querySelectorAll('[data-report-id]').forEach(b => b.onclick = () => { const r = reports.find(x => x.id === Number(b.dataset.reportId)); if (!r) return; state.selectedId = r.id; state.name = r.name; state.config = readConfig(r.config || {}); render(root); });
     root.querySelectorAll('[data-cfg]').forEach(el => {
       const path = el.dataset.cfg;
       el.onchange = () => {
         if (path === 'name') { state.name = el.value; return; }
-        let val = el.value; if (['project_id', 'f.assignee_id'].includes(path)) val = val ? Number(val) : null;
-        if (path === 'f.priority') val = val || null; if (path === 'f.date_from' || path === 'f.date_to') val = val || null;
+        let val = el.value; if (path === 'project_id') val = val ? Number(val) : null;
+        if (path === 'f.date_from' || path === 'f.date_to') val = val || null;
         if (path.startsWith('f.')) state.config.filters[path.slice(2)] = val; else state.config[path] = val;
         render(root);
       };
       if (path === 'name') el.oninput = () => { state.name = el.value; };
     });
+    for (const [name, key] of [['report-assignees', 'assignee_ids'], ['report-priorities', 'priorities']]) {
+      const el = root.querySelector(`[data-picker="${name}"]`);
+      el.addEventListener('toggle', () => { if (el.open) state.open = name; else if (state.open === name && el.isConnected) state.open = null; });
+      el.addEventListener('change', () => { state.config.filters[key] = OB.readPicker(root, name); render(root); });
+    }
     root.querySelector('[data-role="period-preset"]').onchange = (e) => {
       const v = e.target.value; const f = state.config.filters; const today = OB.today();
       if (!v) { f.date_from = null; f.date_to = null; }
@@ -4056,6 +4374,350 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 
 </script>
   <script>
+/* /js/views/topics.js */
+// Обсуждения: темы с целью и сроком, комментарии, реакции, опросы, архив и выгрузка в PDF.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const REACTIONS = ['👍', '👎', '❤️', '🔥', '🎉', '👏', '😄', '🤔', '😢', '👀', '✅', '❌']; // тот же список на сервере
+  const state = { tab: 'open', search: '', drafts: new Map() };
+  const all = () => (OB.state && OB.state.topics) || [];
+  const topic = (id) => all().find(t => t.id === Number(id));
+  const posts = (id) => (OB.state.topic_posts || []).filter(p => p.topic_id === id);
+  const offline = () => OB.mode === 'offline';
+  const manages = (t) => !offline() && (OB.isAdmin() || t.author_id === OB.me().id);
+  const overdue = (t) => !t.closed_at && !!t.due_date && t.due_date < OB.today();
+  const fullDate = (d) => OB.fmtDate(d, { year: true }), dayOf = (ts) => fullDate(OB.toDateStr(ts));
+  const names = (ids) => ids.map(id => OB.user(id)?.display_name || 'Пользователь').join(', ');
+  const monthLater = () => { const d = new Date(), last = new Date(d.getFullYear(), d.getMonth() + 2, 0).getDate(); return OB.toDateStr(new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), last))); };
+
+  // ---------- новые комментарии ----------
+  // Что уже прочитано, помнит этот браузер: на сервер это не передаётся.
+  const seenKey = () => 'orbita_topics_seen_' + OB.me().id;
+  const seen = () => { try { return JSON.parse(localStorage.getItem(seenKey())) || {}; } catch { return {}; } };
+  const fresh = (t, map = seen()) => posts(t.id).filter(p => p.id > (map[t.id] || 0) && p.user_id !== OB.me().id).length;
+  const markSeen = (t) => { const last = Math.max(0, ...posts(t.id).map(p => p.id)), map = seen(); if ((map[t.id] || 0) >= last) return; map[t.id] = last; try { localStorage.setItem(seenKey(), JSON.stringify(map)); } catch { /* отметка не сохранится */ } };
+  OB.updateTopicCount = function () {
+    const link = document.querySelector('[data-side-link="topics"]'); if (!link) return;
+    const map = seen(), n = all().filter(t => !t.closed_at && fresh(t, map)).length; let el = link.querySelector('.side-count');
+    if (!el) { if (!n) return; el = document.createElement('span'); el.className = 'side-count'; link.append(el); }
+    el.textContent = n; el.classList.toggle('hidden', !n); el.title = 'Темы с новыми комментариями';
+  };
+
+  const run = async (method, path, body, message) => {
+    try { await OB.api(method, path, body); await OB.refresh(); OB.rerender(); if (message) OB.success(message); return true; } catch (e) { OB.error(e); await OB.refresh().catch(() => {}); return false; }
+  };
+  const dueBadge = (t) => (t.closed_at ? `<span class="badge badge-neutral">Завершена ${dayOf(t.closed_at)}</span>`
+    : !t.due_date ? '<span class="badge badge-outline">Бессрочная</span>'
+      : overdue(t) ? `<span class="badge badge-overdue">${OB.icon('clock', 12)} Просрочена: ${fullDate(t.due_date)}</span>` : `<span class="badge badge-outline">${OB.icon('clock', 12)} до ${fullDate(t.due_date)}</span>`);
+
+  // ---------- список ----------
+  function render(root, ctx = {}) {
+    const id = ctx.query && ctx.query.topic;
+    if (id) { const t = topic(id); if (t) { renderTopic(root, t); return; } }
+    const map = seen(), q = state.search.trim().toLowerCase(), can = !offline() && OB.me().role !== 'reader';
+    const list = all().filter(t => !!t.closed_at === (state.tab === 'closed') && (!q || `${t.title} ${t.goal} ${t.author_name}`.toLowerCase().includes(q)))
+      .sort((a, b) => (state.tab === 'closed' ? b.closed_at.localeCompare(a.closed_at) : overdue(b) - overdue(a) || b.updated_at.localeCompare(a.updated_at)));
+    const count = (closed) => all().filter(t => !!t.closed_at === closed).length;
+    root.innerHTML = `<div class="page-head"><div><h1>Обсуждения</h1><div class="desc">У каждой темы есть цель. Когда она достигнута, автор завершает тему с итоговым комментарием, и тема уходит в архив.</div></div>
+        <div class="page-actions">${can ? `<button class="btn btn-primary" data-topic-new>${OB.icon('plus', 16)} Новая тема</button>` : ''}</div></div>
+      ${id ? '<div class="alert alert-info mb-12"><div>Тема не найдена: её удалили или вас нет в списке участников.</div></div>' : ''}
+      <div class="filter-bar"><div class="segmented">${[['open', 'Открытые', false], ['closed', 'Архив', true]].map(([k, l, c]) => `<button class="${state.tab === k ? 'active' : ''}" data-topic-tab="${k}">${l} · ${count(c)}</button>`).join('')}</div>
+        <div class="search-box"><span class="icon">${OB.icon('search', 15)}</span><input class="input" data-topic-search placeholder="Поиск по темам…" value="${OB.esc(state.search)}"></div></div>
+      ${list.length ? `<div class="topic-list">${list.map(t => { const n = posts(t.id).length, unread = fresh(t, map); return `<a class="card topic-card ${overdue(t) ? 'overdue' : ''}" href="#/topics?topic=${t.id}" data-topic="${t.id}">
+          <span class="row gap-6 wrap">${dueBadge(t)}${unread ? `<span class="badge badge-new">Новых: ${unread}</span>` : ''}</span><span class="topic-title">${OB.esc(t.title)}</span><span class="topic-goal"><b>Цель:</b> ${OB.esc(OB.plainText(t.goal))}</span>
+          ${t.final_comment ? `<span class="topic-goal"><b>Итог:</b> ${OB.esc(OB.plainText(t.final_comment))}</span>` : ''}
+          <span class="muted small">${OB.esc(t.author_name)} · ${dayOf(t.created_at)} · участников: ${t.member_ids.filter(x => x !== t.author_id).length + 1} · ${n} ${OB.plural(n, 'комментарий', 'комментария', 'комментариев')}</span></a>`; }).join('')}</div>`
+        : OB.emptyState('message', state.tab === 'closed' ? 'В архиве пусто' : 'Открытых тем нет', q ? 'По запросу ничего не найдено.' : state.tab === 'closed' ? 'Сюда попадают завершённые темы.' : 'Создайте тему, укажите цель и пригласите участников.')}`;
+    root.querySelector('[data-topic-new]')?.addEventListener('click', () => openEditor(null));
+    root.querySelectorAll('[data-topic-tab]').forEach(b => b.onclick = () => { state.tab = b.dataset.topicTab; render(root); });
+    root.querySelector('[data-topic-search]').oninput = OB.debounce((e) => { state.search = e.target.value; render(root); const i = root.querySelector('[data-topic-search]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+  }
+
+  // ---------- тема ----------
+  function pollHTML(t, p) {
+    const q = p.poll, live = !t.closed_at && !q.closed && !offline(), share = (n) => (q.total ? Math.round(n / q.total * 100) : 0);
+    const note = `${q.anonymous ? 'Анонимный опрос' : 'Открытый опрос'}${q.multiple ? ', можно выбрать несколько' : ''}${q.closed ? ' · завершён' : ''}`;
+    const body = q.counts ? q.options.map((o, i) => `<div class="poll-result ${q.mine.includes(i) ? 'mine' : ''}" ${q.voters ? `title="${OB.esc(names(q.voters[i]) || 'Никто не выбрал')}"` : ''}><div class="row between gap-8"><span>${q.mine.includes(i) ? OB.icon('check', 13) + ' ' : ''}${OB.esc(o)}</span><b>${share(q.counts[i])}%</b></div><div class="poll-track"><i style="width:${share(q.counts[i])}%"></i></div>${q.voters && q.voters[i].length ? `<div class="muted small">${OB.esc(names(q.voters[i]))}</div>` : `<div class="muted small">${q.counts[i]} ${OB.plural(q.counts[i], 'голос', 'голоса', 'голосов')}</div>`}</div>`).join('')
+      : q.options.map((o, i) => (q.multiple ? `<label class="checkbox poll-option"><input type="checkbox" value="${i}" data-poll-choice ${live ? '' : 'disabled'}><span>${OB.esc(o)}</span></label>` : `<button type="button" class="poll-option" data-vote="${i}" ${live ? '' : 'disabled'}>${OB.esc(o)}</button>`)).join('');
+    const actions = live ? [q.multiple && !q.counts ? '<button type="button" class="btn btn-sm btn-primary" data-vote-many>Голосовать</button>' : '', q.mine.length ? '<button type="button" class="link-btn small" data-vote-clear>Отозвать голос</button>' : '', manages(t) || p.user_id === OB.me().id ? (p.user_id === OB.me().id || OB.isAdmin() ? '<button type="button" class="link-btn small" data-poll-close>Завершить опрос</button>' : '') : ''].filter(Boolean).join('') : '';
+    return `<div class="poll" data-poll="${p.id}"><div class="muted small">${note}</div>${body}<div class="row gap-12 wrap">${actions}<span class="muted small">Проголосовали: ${q.total}</span></div></div>`;
+  }
+  function postHTML(t, p) {
+    const me = OB.me().id, live = !t.closed_at && !offline(), mayDelete = !t.closed_at && (offline() ? p.id < 0 : p.user_id === me || OB.isAdmin());
+    const chips = (p.reactions || []).map(r => `<button type="button" class="reaction ${r.user_ids.includes(me) ? 'mine' : ''}" data-react="${r.emoji}" title="${OB.esc(names(r.user_ids))}" ${live ? '' : 'disabled'}>${r.emoji} ${r.user_ids.length}</button>`).join('');
+    return `<div class="comment-item" data-post="${p.id}">${OB.avatar(OB.user(p.user_id) || { display_name: p.user_name })}<div class="grow"><div class="meta"><b>${OB.esc(OB.user(p.user_id)?.display_name || p.user_name)}</b><span>${OB.fmtDateTime(p.created_at)}</span>${mayDelete ? '<button class="link-btn" data-post-delete style="margin-left:auto;color:var(--muted)">Удалить</button>' : ''}</div>
+      <div class="body">${p.poll ? `<b>${OB.richText(p.body)}</b>` : OB.richText(p.body)}</div>${OB.imagesHTML((p.images || []).map(i => ({ path: '/api/topic-images/' + i.id, name: i.name })))}${p.poll ? pollHTML(t, p) : ''}
+      <div class="reactions">${chips}${live ? `<details class="reaction-add"><summary title="Поставить реакцию" aria-label="Поставить реакцию">${OB.icon('smile', 16)}</summary><div class="reaction-menu">${REACTIONS.map(e => `<button type="button" data-react="${e}">${e}</button>`).join('')}</div></details>` : ''}</div></div></div>`;
+  }
+  function dueHTML(t) {
+    if (t.closed_at || !t.due_date || t.due_date > OB.today()) return '';
+    const over = overdue(t), text = over ? `Срок обсуждения истёк ${fullDate(t.due_date)}.` : 'Сегодня истекает срок обсуждения.';
+    if (!manages(t)) return over ? `<div class="alert topic-due"><div>${text}</div></div>` : '';
+    return `<div class="alert topic-due"><div class="grow"><b>${text}</b> ${t.due_kept === t.due_date ? 'Вы решили оставить тему открытой.' : 'Завершите тему или увеличьте срок. Если отказаться, тема останется просроченной.'}
+      <div class="row gap-8 wrap mt-8"><button class="btn btn-sm btn-primary" data-topic-close>${OB.icon('check', 14)} Завершить</button><button class="btn btn-sm" data-topic-extend>${OB.icon('calendar', 14)} Увеличить срок</button>${t.due_kept === t.due_date ? '' : '<button class="btn btn-sm" data-topic-keep>Оставить как есть</button>'}</div></div></div>`;
+  }
+  function renderTopic(root, t) {
+    const list = posts(t.id), manage = manages(t), open = !t.closed_at, people = [t.author_id, ...t.member_ids.filter(x => x !== t.author_id)].map(OB.user).filter(Boolean);
+    const draft = state.drafts.get(t.id) || OB.newDraft(); state.drafts.set(t.id, draft); markSeen(t);
+    const mayDelete = !offline() && (OB.isAdmin() || (manage && open && !t.due_date));
+    root.innerHTML = `<div class="page-head"><div><a class="small" href="#/topics">← Все обсуждения</a><h1 class="mt-4">${OB.esc(t.title)}</h1><div class="row gap-6 wrap mt-8">${dueBadge(t)}<span class="muted small">${OB.esc(t.author_name)} · создана ${dayOf(t.created_at)}</span></div></div>
+        <div class="page-actions"><button class="btn" data-topic-pdf>${OB.icon('download', 15)} Выгрузить в PDF</button>${manage && open ? `<button class="btn" data-topic-edit>${OB.icon('edit', 15)} Изменить</button>` : ''}${manage && open && !t.due_date ? `<button class="btn" data-topic-force>${OB.icon('archive', 15)} В архив</button>` : ''}${mayDelete ? `<button class="btn btn-danger-soft" data-topic-delete>${OB.icon('trash', 15)} Удалить</button>` : ''}${manage && !open ? `<button class="btn" data-topic-reopen>${OB.icon('refresh', 15)} Вернуть из архива</button>` : ''}${manage && open ? `<button class="btn btn-primary" data-topic-close>${OB.icon('check', 15)} Завершить тему</button>` : ''}</div></div>
+      ${dueHTML(t)}
+      ${open ? '' : `<div class="card card-pad mb-12 topic-final"><div class="section-title">Итог обсуждения</div><div class="topic-text">${t.final_comment ? OB.richText(t.final_comment) : 'Тема отправлена в архив без итогового комментария.'}</div><div class="muted small mt-8">${OB.esc(t.closed_name)} · ${OB.fmtDateTime(t.closed_at)}</div></div>`}
+      <div class="card card-pad mb-12"><div class="section-title">Цель</div><div class="topic-text">${OB.richText(t.goal)}</div>${t.body ? `<div class="divider"></div><div class="topic-text">${OB.richText(t.body)}</div>` : ''}
+        <div class="divider"></div><div class="row gap-6 wrap small">${people.map(u => `<span class="row gap-6 topic-person">${OB.avatar(u, 'sm')} ${OB.esc(u.display_name)}${u.id === t.author_id ? ' <span class="muted">автор</span>' : ''}</span>`).join('')}</div></div>
+      <div class="card card-pad"><div class="section-title">Комментарии <span class="pill-count">${list.length}</span></div>${list.map(p => postHTML(t, p)).join('') || '<div class="muted small mt-8">Комментариев пока нет.</div>'}
+        ${open ? `<div class="mt-12">${OB.composerHTML({ tools: offline() ? '' : `<button type="button" class="btn btn-sm btn-ghost" data-topic-poll>${OB.icon('reports', 15)} Опрос</button>` })}</div>` : ''}</div>`;
+
+    const on = (sel, fn) => root.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b)), url = '/api/topics/' + t.id;
+    OB.bindImages(root);
+    OB.bindComposer(root, draft, { people: () => OB.topicAudience(t), async onSend(body, clear) { await OB.api('POST', url + '/posts', body); clear(); await OB.refresh(); OB.rerender(); root.querySelector('[data-post]:last-of-type')?.scrollIntoView({ block: 'nearest' }); } });
+    on('[data-topic-pdf]', () => openExport(t)); on('[data-topic-edit]', () => openEditor(t)); on('[data-topic-extend]', () => openEditor(t, true)); on('[data-topic-poll]', () => openPoll(t));
+    on('[data-topic-close]', () => openClose(t)); on('[data-topic-keep]', () => run('POST', url + '/keep', {}, 'Тема останется просроченной'));
+    on('[data-topic-reopen]', async () => { if (await OB.confirm({ title: 'Вернуть тему из архива?', text: 'Итоговый комментарий будет удалён, обсуждение продолжится.', confirmText: 'Вернуть', danger: false })) run('POST', url + '/reopen', {}, 'Тема снова открыта'); });
+    on('[data-topic-force]', async () => { if (await OB.confirm({ title: 'Отправить тему в архив?', text: 'Бессрочную тему можно отправить в архив без итогового комментария.', confirmText: 'В архив', danger: false })) run('POST', url + '/close', { force: true }, 'Тема в архиве'); });
+    on('[data-topic-delete]', async () => { if (await OB.confirm({ title: 'Удалить тему?', text: 'Тема удалится вместе с комментариями и изображениями. Вернуть её нельзя.', confirmText: 'Удалить' }) && await run('DELETE', url, undefined, 'Тема удалена')) location.hash = '#/topics'; });
+    root.querySelectorAll('[data-post]').forEach(el => {
+      const id = Number(el.dataset.post), path = '/api/topic-posts/' + id, inside = (sel, fn) => el.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+      inside('[data-react]', (b) => run('POST', path + '/reaction', { emoji: b.dataset.react }));
+      inside('[data-vote]', (b) => run('POST', path + '/vote', { choices: [Number(b.dataset.vote)] }));
+      inside('[data-vote-many]', () => { const choices = [...el.querySelectorAll('[data-poll-choice]:checked')].map(i => Number(i.value)); if (!choices.length) OB.toast('Отметьте хотя бы один вариант', 'error'); else run('POST', path + '/vote', { choices }); });
+      inside('[data-vote-clear]', () => run('POST', path + '/vote', { choices: [] }));
+      inside('[data-poll-close]', async () => { if (await OB.confirm({ title: 'Завершить опрос?', text: 'Голосовать больше будет нельзя, итоги увидят все участники.', confirmText: 'Завершить', danger: false })) run('POST', path + '/close-poll', {}); });
+      inside('[data-post-delete]', async () => { if (await OB.confirm({ title: 'Удалить комментарий?', text: 'Вернуть его нельзя.', confirmText: 'Удалить' })) run('DELETE', path); });
+    });
+  }
+
+  // ---------- формы ----------
+  function openEditor(t, dueOnly = false) {
+    const members = t ? t.member_ids : [], people = OB.state.users.filter(u => (u.active && u.id !== (t ? t.author_id : OB.me().id)) || members.includes(u.id)), due = t && !dueOnly ? t.due_date : monthLater();
+    OB.openModal({
+      title: dueOnly ? 'Увеличить срок' : t ? 'Изменить тему' : 'Новая тема', size: dueOnly ? 'sm' : 'lg',
+      body: `<div class="form-grid">${dueOnly ? '' : `<div class="field span-2"><label>Тема <span class="req">*</span></label><input class="input" data-t-title maxlength="200" value="${OB.esc(t ? t.title : '')}"></div>
+        <div class="field span-2"><label>Цель обсуждения <span class="req">*</span></label><textarea class="textarea" rows="2" data-t-goal maxlength="2000" placeholder="Что нужно решить или получить в итоге">${OB.esc(t ? t.goal : '')}</textarea></div>
+        <div class="field span-2"><label>Подробности</label><textarea class="textarea" rows="3" data-t-body maxlength="10000">${OB.esc(t ? t.body : '')}</textarea></div>
+        <div class="field span-2"><label>Участники</label>${OB.pickerHTML('topic-members', OB.userItems(people), members, { empty: 'Никто не выбран' })}<label class="checkbox mt-8"><input type="checkbox" data-t-everyone><span>Все сотрудники</span></label><span class="hint">Тему видят и комментируют только участники, автор и администратор.</span></div>`}
+        <div class="field span-2"><label>Срок обсуждения</label><input type="date" class="input" data-t-due value="${OB.esc(due || '')}" ${due ? '' : 'disabled'}><label class="checkbox mt-8"><input type="checkbox" data-t-forever ${due ? '' : 'checked'}><span>Бессрочная тема</span></label></div></div>`,
+      footer: `<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-t-save>${t ? 'Сохранить' : 'Создать тему'}</button>`,
+      onMount(el, close) {
+        const get = (k) => el.querySelector(`[data-t-${k}]`), date = get('due'), picker = el.querySelector('[data-picker="topic-members"]');
+        get('forever').onchange = (e) => { date.disabled = e.target.checked; date.value = e.target.checked ? '' : date.value || monthLater(); };
+        if (picker) get('everyone').onchange = (e) => { picker.querySelectorAll('[data-picker-value]').forEach(i => { i.checked = e.target.checked; }); picker.querySelector('[data-picker-value]')?.dispatchEvent(new Event('change', { bubbles: true })); };
+        get('save').onclick = async (e) => {
+          const forever = get('forever').checked; if (!forever && !date.value) { OB.toast('Укажите срок или отметьте «Бессрочная тема»', 'error'); return; }
+          const body = { due_date: forever ? null : date.value };
+          if (!dueOnly) {
+            Object.assign(body, { title: get('title').value.trim(), goal: get('goal').value.trim(), body: get('body').value, member_ids: OB.readPicker(el, 'topic-members') });
+            if (!body.title || !body.goal) { OB.toast(body.title ? 'Укажите цель обсуждения' : 'Укажите тему', 'error'); return; }
+          }
+          e.target.disabled = true;
+          try { const r = await OB.api(t ? 'PATCH' : 'POST', t ? '/api/topics/' + t.id : '/api/topics', body); await OB.refresh(); close(); if (t) OB.rerender(); else { state.tab = 'open'; location.hash = '#/topics?topic=' + r.id; } OB.success(t ? 'Тема изменена' : 'Тема создана'); } catch (err) { e.target.disabled = false; OB.error(err); }
+        };
+      },
+    });
+  }
+  function openClose(t) {
+    OB.openModal({
+      title: 'Завершить тему', sub: 'Тема перейдёт в архив и станет доступна только для чтения', size: 'md',
+      body: `<div class="muted small mb-12"><b>Цель:</b> ${OB.esc(OB.plainText(t.goal))}</div><div class="field"><label>Итоговый комментарий <span class="req">*</span></label><textarea class="textarea" rows="4" data-t-final maxlength="5000" placeholder="Кратко: как достигнута цель"></textarea></div>`,
+      footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-t-finish>Завершить</button>',
+      onMount(el, close) {
+        el.querySelector('[data-t-finish]').onclick = async () => { const final_comment = el.querySelector('[data-t-final]').value.trim(); if (!final_comment) { OB.toast('Напишите итоговый комментарий', 'error'); return; } if (await run('POST', `/api/topics/${t.id}/close`, { final_comment }, 'Тема завершена и перенесена в архив')) close(); };
+      },
+    });
+  }
+  function openPoll(t) {
+    OB.openModal({
+      title: 'Новый опрос', size: 'md',
+      body: `<div class="field"><label>Вопрос <span class="req">*</span></label><input class="input" data-q-text maxlength="1000"></div><div class="field mt-12"><label>Варианты ответа <span class="req">*</span></label><div class="stack gap-8" data-q-options></div></div>
+        <div class="stack gap-8 mt-12"><label class="checkbox"><input type="checkbox" data-q-multiple><span>Можно выбрать несколько вариантов</span></label><label class="checkbox"><input type="checkbox" data-q-anonymous><span>Анонимный опрос: имена проголосовавших не показываются</span></label></div>`,
+      footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-q-save>Опубликовать</button>',
+      onMount(el, close) {
+        const box = el.querySelector('[data-q-options]'), add = () => { const i = document.createElement('input'); i.className = 'input'; i.maxLength = 200; i.placeholder = `Вариант ${box.children.length + 1}`; box.append(i); };
+        add(); add(); add();
+        // Новая строка появляется, когда заполнена последняя.
+        box.oninput = () => { if (box.lastElementChild.value.trim() && box.children.length < 12) add(); };
+        el.querySelector('[data-q-save]').onclick = async () => {
+          const flag = (k) => el.querySelector(`[data-q-${k}]`).checked, body = el.querySelector('[data-q-text]').value.trim(), options = [...box.children].map(i => i.value.trim()).filter(Boolean);
+          if (!body || options.length < 2) { OB.toast(body ? 'Нужно хотя бы два варианта ответа' : 'Напишите вопрос', 'error'); return; }
+          if (await run('POST', `/api/topics/${t.id}/posts`, { body, poll: { options, multiple: flag('multiple'), anonymous: flag('anonymous') } }, 'Опрос опубликован')) close();
+        };
+      },
+    });
+  }
+
+  // ---------- выгрузка ----------
+  OB.topicPDF = async function (t, { comments = true, images = true } = {}) {
+    const d = OB.pdfWriter(), field = (label, value) => { d.keep(48); d.text(label, { size: 11, bold: true, color: '#667085' }); d.text(value, { size: 14, gap: 12 }); }, small = { size: 11.5 };
+    d.text(t.title, { size: 24, bold: true, gap: 6 }); d.text(`Обсуждение · выгружено ${fullDate(OB.today())}`, { size: 11, color: '#667085', gap: 16 });
+    field('Автор темы', t.author_name); field('Создана', dayOf(t.created_at)); field('Срок', t.due_date ? fullDate(t.due_date) + (overdue(t) ? ' (просрочена)' : '') : 'Без срока');
+    field('Цель', OB.plainText(t.goal)); if (t.body) field('Подробности', OB.plainText(t.body));
+    field('Комментарий при завершении темы', t.closed_at ? `${t.final_comment ? OB.plainText(t.final_comment) : 'Тема отправлена в архив без итогового комментария.'}\n${t.closed_name}, ${OB.fmtDateTime(t.closed_at)}` : 'Тема ещё не завершена.');
+    if (comments) {
+      const list = posts(t.id); d.line(); d.text(`Комментарии (${list.length})`, { size: 14, bold: true, gap: 8 });
+      for (const p of list) {
+        d.keep(44); d.text(`${p.user_name} · ${OB.fmtDateTime(p.created_at)}`, { ...small, bold: true }); if (p.body) d.text(OB.plainText(p.body), { ...small, bold: !!p.poll });
+        if (p.poll) p.poll.options.forEach((o, i) => d.text(p.poll.counts ? `${o} — ${p.poll.counts[i]} (${p.poll.total ? Math.round(p.poll.counts[i] / p.poll.total * 100) : 0}%)` : o, { ...small, indent: 12 }));
+        for (const i of p.images || []) { if (images && !offline()) await d.image(await OB.fetchImage('/api/topic-images/' + i.id)); else d.text(`[Изображение: ${i.name}]`, { ...small, color: '#667085' }); }
+        if ((p.reactions || []).length) d.text(p.reactions.map(r => `${r.emoji} ${r.user_ids.length}`).join('   '), { ...small, color: '#475467' });
+        d.space(9);
+      }
+    }
+    return d.blob();
+  };
+  function openExport(t) {
+    const n = posts(t.id).length, pictures = posts(t.id).some(p => (p.images || []).length) && !offline();
+    OB.openModal({
+      title: 'Выгрузить тему в PDF', sub: 'В файле всегда есть тема, автор, цель и итог', size: 'sm',
+      body: `<div class="stack gap-8"><label class="checkbox"><input type="checkbox" data-x-comments ${n ? 'checked' : 'disabled'}><span>Все комментарии (${n}), мелким шрифтом</span></label>${pictures ? '<label class="checkbox"><input type="checkbox" data-x-images checked><span>Изображения из комментариев</span></label>' : ''}</div>`,
+      footer: `<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-x-save>${OB.icon('download', 15)} Сохранить PDF</button>`,
+      onMount(el, close) {
+        el.querySelector('[data-x-save]').onclick = async (e) => {
+          e.target.disabled = true;
+          try { OB.download(`${t.title.slice(0, 80)}.pdf`, await OB.topicPDF(t, { comments: el.querySelector('[data-x-comments]').checked, images: !!el.querySelector('[data-x-images]')?.checked })); close(); } catch (err) { e.target.disabled = false; OB.error(err); }
+        };
+      },
+    });
+  }
+  OB.views.topics = { render };
+})();
+
+</script>
+  <script>
+/* /js/views/timesheet.js */
+// Табель учёта рабочего времени: месяц по сотрудникам, записи о посещении и настройки.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const WEEK = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+  const state = { month: null, data: null, version: null, owner: null, dept: '', search: '', seq: 0 };
+  const pad = (n) => String(n).padStart(2, '0');
+  const weekday = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d).getDay() || 7; };
+  const hours = (min) => (Math.round(min / 6) / 10).toLocaleString('ru-RU');
+  const statusOf = (id) => state.data.statuses.find(s => s.id === id) || { name: 'Статус удалён', short: '?', color: '#64748b' };
+  const statuses = () => state.data.statuses.filter(s => !s.archived);
+  const shift = (n) => { const [y, m] = state.month.split('-').map(Number), d = new Date(y, m - 1 + n, 1); state.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  const fullDate = (d) => OB.fmtDate(d, { year: true });
+
+  async function load(root) {
+    const seq = ++state.seq, { month } = state, version = OB.state.version;
+    try {
+      const data = await OB.api('GET', '/api/timesheet?month=' + month); if (seq !== state.seq) return;
+      Object.assign(state, { data, version }); if (root.isConnected && root.querySelector('[data-timesheet]')) draw(root);
+    } catch (e) { if (seq !== state.seq) return; root.innerHTML = `<div data-timesheet></div>${OB.emptyState('lock', 'Табель недоступен', OB.esc(e.message))}`; }
+  }
+  const reload = async (root) => { await OB.refresh(); await load(root); };
+
+  function render(root) {
+    // Данные прежнего пользователя не должны мелькнуть после смены входа.
+    if (state.owner !== OB.me().id) { state.owner = OB.me().id; state.data = null; }
+    if (!state.month) state.month = OB.today().slice(0, 7);
+    if (state.data) draw(root); else root.innerHTML = '<div data-timesheet class="muted">Загрузка…</div>';
+    if (!state.data || state.data.month !== state.month || state.version !== OB.state.version) load(root);
+  }
+
+  function draw(root) {
+    const { data } = state, admin = OB.isAdmin(), [y, m] = state.month.split('-').map(Number), ready = data.month === state.month, today = OB.today();
+    const days = Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => `${state.month}-${pad(i + 1)}`), q = state.search.trim().toLowerCase();
+    const users = data.users.filter(u => (!state.dept || u.department_ids.includes(Number(state.dept))) && (!q || u.display_name.toLowerCase().includes(q)));
+    const cells = new Map(ready ? data.entries.map(e => [`${e.user_id}|${e.date}`, e]) : []), scroll = root.querySelector('.timesheet-scroll')?.scrollLeft || 0;
+    root.innerHTML = `<div data-timesheet><div class="page-head"><div><h1>Табель учёта рабочего времени</h1><div class="desc">Нажмите на день сотрудника, чтобы добавить или изменить запись. ${admin ? '' : 'Свои записи можно исправить в течение 24 часов, дальше — через администратора.'}</div></div>
+        <div class="page-actions">${admin ? `<button class="btn" data-ts-settings>${OB.icon('settings', 15)} Настройки</button>` : ''}<button class="btn btn-primary" data-ts-add>${OB.icon('plus', 16)} Добавить</button></div></div>
+      <div class="filter-bar"><div class="row gap-4"><button class="btn btn-sm" data-ts-shift="-1" aria-label="Предыдущий месяц">${OB.icon('chevronLeft', 15)}</button><b class="timesheet-month">${OB.MONTHS[m - 1]} ${y}</b><button class="btn btn-sm" data-ts-shift="1" aria-label="Следующий месяц">${OB.icon('chevronRight', 15)}</button></div>
+        <button class="btn btn-sm" data-ts-today>Текущий месяц</button><select class="select" data-ts-dept aria-label="Отдел">${OB.optionsHTML(data.departments.map(d => ({ value: d.id, label: d.name })), state.dept, 'Все отделы')}</select>
+        <div class="search-box"><span class="icon">${OB.icon('search', 15)}</span><input class="input" data-ts-search placeholder="Найти сотрудника…" value="${OB.esc(state.search)}"></div></div>
+      <div class="row gap-12 wrap mb-12 small">${statuses().map(s => `<span class="row gap-6"><span class="ts-code" style="${codeStyle(s)}">${OB.esc(s.short)}</span>${OB.esc(s.name)}</span>`).join('')}</div>
+      ${users.length ? `<div class="card timesheet-scroll"><table class="timesheet"><thead><tr><th>Сотрудник</th>${days.map(d => `<th class="${off(d)} ${d === today ? 'today' : ''}">${Number(d.slice(8))}<span>${WEEK[weekday(d) - 1]}</span></th>`).join('')}<th>Дней</th><th>Часов</th></tr></thead><tbody>
+        ${users.map(u => { const own = days.map(d => cells.get(`${u.id}|${d}`)).filter(Boolean); return `<tr><th><span class="row gap-6">${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span></span></th>${days.map(d => { const e = cells.get(`${u.id}|${d}`), s = e && statusOf(e.status_id); return `<td class="${off(d)} ${d === today ? 'today' : ''}"><button type="button" data-ts-user="${u.id}" data-ts-date="${d}" ${e ? `data-ts-entry="${e.id}" class="ts-code ${e.comment ? 'noted' : ''}" style="${codeStyle(s)}" title="${OB.esc(`${s.name}, ${hours(e.minutes)} ч${e.comment ? '\n' + e.comment : ''}`)}"` : ''} aria-label="${OB.esc(`${u.display_name}, ${OB.fmtDate(d)}: ${e ? s.name : 'нет записи'}`)}">${e ? OB.esc(s.short) : ''}</button></td>`; }).join('')}<td class="total" data-ts-days>${own.filter(e => statusOf(e.status_id).counts).length}</td><td class="total" data-ts-hours>${hours(own.reduce((n, e) => n + e.minutes, 0))}</td></tr>`; }).join('')}
+      </tbody></table></div>` : OB.emptyState('users', 'Сотрудники не найдены', 'Измените отдел или поисковый запрос.')}</div>`;
+    const table = root.querySelector('.timesheet-scroll'); if (table) table.scrollLeft = scroll;
+    const on = (sel, fn) => root.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+    on('[data-ts-shift]', (b) => { shift(Number(b.dataset.tsShift)); render(root); }); on('[data-ts-today]', () => { state.month = today.slice(0, 7); render(root); });
+    on('[data-ts-add]', () => openAdd(root, {})); on('[data-ts-settings]', () => openSettings(root));
+    on('[data-ts-date]', (b) => { const e = data.entries.find(x => x.id === Number(b.dataset.tsEntry)); if (e) openEntry(root, e); else openAdd(root, { user: Number(b.dataset.tsUser), date: b.dataset.tsDate }); });
+    root.querySelector('[data-ts-dept]').onchange = (e) => { state.dept = e.target.value; draw(root); };
+    root.querySelector('[data-ts-search]').oninput = OB.debounce((e) => { state.search = e.target.value; draw(root); const i = root.querySelector('[data-ts-search]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+  }
+  const off = (d) => (state.data.settings.work_days.includes(weekday(d)) ? '' : 'off');
+  const codeStyle = (s) => `background:${OB.hexToRgba(s.color, .16)};color:${OB.esc(s.color)}`;
+  const statusField = (id) => `<select class="select" data-ts-status>${OB.optionsHTML(statuses().concat(state.data.statuses.filter(s => s.archived && s.id === id)).map(s => ({ value: s.id, label: `${s.short} — ${s.name}` })), id)}</select>`;
+  const done = (r) => `Записано дней: ${r.created + r.replaced}, часов: ${hours(r.minutes)}${r.skipped ? `. Пропущено: ${r.skipped} — эти дни уже заполнены` : ''}`;
+
+  function openAdd(root, { user, date }) {
+    const conf = state.data.settings, start = date || (state.month === OB.today().slice(0, 7) ? OB.today() : state.month + '-01');
+    const items = state.data.users.filter(u => u.active).map(u => ({ value: u.id, label: u.display_name, html: `${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span>` }));
+    OB.openModal({
+      title: 'Добавить в табель', size: 'md',
+      body: `<div class="form-grid"><div class="field span-2"><label>Сотрудник <span class="req">*</span></label>${OB.pickerHTML('ts-users', items, user ? [user] : [], { empty: 'Выберите одного или нескольких' })}</div>
+        <div class="field"><label>Дата или начало периода <span class="req">*</span></label><input type="date" class="input" data-ts-from value="${start}"></div><div class="field"><label>Конец периода</label><input type="date" class="input" data-ts-to></div>
+        <div class="field"><label>Статус посещения</label>${statusField(statuses()[0]?.id)}</div><div class="field"><label>Часов в день</label><input type="number" class="input" data-ts-hours min="0" max="24" step="0.5"></div>
+        <div class="field span-2"><label>Комментарий</label><textarea class="textarea" rows="2" data-ts-comment maxlength="2000" placeholder="Например, куда командировка"></textarea></div>
+        <div class="field span-2"><label class="checkbox"><input type="checkbox" data-ts-replace><span>Заменить записи, которые уже есть в эти дни</span></label></div></div><div class="alert alert-info mt-12"><div data-ts-preview></div></div>`,
+      footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-ts-save>Добавить</button>',
+      onMount(el, close) {
+        const get = (k) => el.querySelector(`[data-ts-${k}]`);
+        const preview = () => {
+          const from = get('from').value, to = get('to').value || from, per = Number(get('hours').value) || 0; let n = 0;
+          if (!from || to < from) { get('preview').textContent = from ? 'Конец периода раньше начала.' : 'Укажите дату.'; return; }
+          if (from === to) n = 1; else for (let d = from, i = 0; d <= to && i < 366; i++, d = OB.toDateStr(OB.addDays(d, 1))) if (conf.work_days.includes(weekday(d))) n++;
+          const people = (OB.readPicker(el, 'ts-users') || []).length;
+          get('preview').textContent = `${from === to ? fullDate(from) : `Рабочих дней: ${n}`} · ${(Math.round(n * per * 10) / 10).toLocaleString('ru-RU')} ч${people > 1 ? ` каждому, сотрудников: ${people}` : ''}${from === to ? '' : '. Выходные пропускаются.'}`;
+        };
+        const auto = () => { const s = statuses().find(x => x.id === Number(get('status').value)); get('hours').value = s && s.counts ? conf.hours : 0; preview(); };
+        get('status').onchange = auto; for (const k of ['from', 'to', 'hours']) get(k).oninput = preview; el.querySelector('[data-picker="ts-users"]').addEventListener('change', () => setTimeout(preview)); auto();
+        get('save').onclick = async (e) => {
+          const body = { user_ids: OB.readPicker(el, 'ts-users'), from: get('from').value, to: get('to').value || null, status_id: Number(get('status').value), hours: get('hours').value, comment: get('comment').value, replace: get('replace').checked };
+          if (!body.user_ids.length || !body.from) { OB.toast(body.from ? 'Выберите сотрудника' : 'Укажите дату', 'error'); return; }
+          e.target.disabled = true;
+          try { const r = await OB.api('POST', '/api/timesheet/entries', body); close(); state.month = body.from.slice(0, 7); await reload(root); OB.toast(done(r), r.created + r.replaced ? 'success' : 'error', 6000); } catch (err) { e.target.disabled = false; OB.error(err); }
+        };
+      },
+    });
+  }
+
+  function openEntry(root, e) {
+    const u = state.data.users.find(x => x.id === e.user_id), admin = OB.isAdmin(), ro = e.locked ? 'disabled' : '';
+    OB.openModal({
+      title: u.display_name, sub: `${fullDate(e.date)}, ${WEEK[weekday(e.date) - 1]}`, size: 'md',
+      body: `<div class="form-grid"><div class="field"><label>Статус посещения</label>${statusField(e.status_id).replace('<select', `<select ${ro}`)}</div><div class="field"><label>Часов</label><input type="number" class="input" data-ts-hours min="0" max="24" step="0.5" value="${e.minutes / 60}" ${ro}></div>
+        <div class="field span-2"><label>Комментарий</label><textarea class="textarea" rows="3" data-ts-comment maxlength="2000" ${ro}>${OB.esc(e.comment)}</textarea></div></div>
+        <div class="muted small mt-12">Добавлено: ${OB.esc(e.created_name)}, ${OB.fmtDateTime(e.created_at)}${e.updated_at !== e.created_at ? `<br>Изменено: ${OB.esc(e.updated_name)}, ${OB.fmtDateTime(e.updated_at)}` : ''}</div>${e.locked ? `<div class="alert alert-info mt-12">${OB.icon('lock', 16)}<div>Прошло больше 24 часов: изменить запись может только администратор.</div></div>` : ''}`,
+      footer: `${admin ? `<button class="btn btn-danger-soft left" data-ts-delete>${OB.icon('trash', 14)} Удалить</button>` : ''}<button class="btn" data-close-modal>${e.locked ? 'Закрыть' : 'Отмена'}</button>${e.locked ? '' : '<button class="btn btn-primary" data-ts-save>Сохранить</button>'}`,
+      onMount(el, close) {
+        const get = (k) => el.querySelector(`[data-ts-${k}]`), send = async (method, body, text) => { try { await OB.api(method, '/api/timesheet/entries/' + e.id, body); close(); await reload(root); OB.success(text); } catch (err) { OB.error(err); } };
+        get('status').onchange = () => { const s = statuses().find(x => x.id === Number(get('status').value)); if (s) get('hours').value = s.counts ? state.data.settings.hours : 0; };
+        get('save')?.addEventListener('click', () => send('PATCH', { status_id: Number(get('status').value), hours: get('hours').value, comment: get('comment').value }, 'Запись изменена'));
+        get('delete')?.addEventListener('click', async () => { if (await OB.confirm({ title: 'Удалить запись?', text: 'Вернуть её нельзя.', confirmText: 'Удалить' })) send('DELETE', undefined, 'Запись удалена'); });
+      },
+    });
+  }
+
+  function openSettings(root) {
+    const { settings, editor_ids } = state.data, people = OB.state.users.filter(u => u.active && u.role !== 'admin');
+    const row = (s = {}) => `<div class="ts-status-row" data-ts-row="${s.id || ''}"><input type="color" data-k="color" value="${OB.esc(s.color || '#0891b2')}" aria-label="Цвет"><input class="input" data-k="short" maxlength="4" value="${OB.esc(s.short || '')}" placeholder="Я" aria-label="Краткое название"><input class="input" data-k="name" maxlength="60" value="${OB.esc(s.name || '')}" placeholder="Название" aria-label="Название статуса"><label class="checkbox" title="Засчитывать рабочие часы"><input type="checkbox" data-k="counts" ${s.counts || !s.name ? 'checked' : ''}><span>часы</span></label><button type="button" class="icon-btn" data-ts-drop aria-label="Убрать статус" title="Убрать">${OB.icon('trash', 15)}</button></div>`;
+    OB.openModal({
+      title: 'Настройки табеля', size: 'lg',
+      body: `<div class="form-grid"><div class="field span-2"><label>Рабочие дни</label><div class="row gap-12 wrap">${WEEK.map((d, i) => `<label class="checkbox"><input type="checkbox" data-ts-day value="${i + 1}" ${settings.work_days.includes(i + 1) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></div>
+        <div class="field"><label>Рабочих часов в дне</label><input type="number" class="input" data-ts-hours min="0.5" max="24" step="0.5" value="${settings.hours}"></div>
+        <div class="field span-2"><label>Статусы посещения</label><div data-ts-rows>${statuses().map(row).join('')}</div><button type="button" class="btn btn-sm mt-8" data-ts-more>${OB.icon('plus', 14)} Добавить статус</button><span class="hint">Отметка «часы»: за такие дни засчитываются рабочие часы. Убранный статус остаётся в прежних записях.</span></div>
+        <div class="field span-2"><label>Кто ведёт табель, кроме администраторов</label>${OB.pickerHTML('ts-editors', OB.userItems(people), editor_ids || [], { empty: 'Только администраторы' })}</div></div>`,
+      footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-ts-save>Сохранить</button>',
+      onMount(el, close) {
+        const rows = el.querySelector('[data-ts-rows]'); el.querySelector('[data-ts-more]').onclick = () => { rows.insertAdjacentHTML('beforeend', row()); rows.lastElementChild.querySelector('[data-k="short"]').focus(); };
+        rows.onclick = (e) => { e.target.closest('[data-ts-drop]')?.closest('[data-ts-row]').remove(); };
+        el.querySelector('[data-ts-save]').onclick = async () => {
+          const list = [...rows.children].map(r => { const k = (n) => r.querySelector(`[data-k="${n}"]`); return { id: Number(r.dataset.tsRow) || null, name: k('name').value.trim(), short: k('short').value.trim(), color: k('color').value, counts: k('counts').checked }; });
+          try { await OB.api('PUT', '/api/timesheet/settings', { work_days: [...el.querySelectorAll('[data-ts-day]:checked')].map(i => Number(i.value)), hours: el.querySelector('[data-ts-hours]').value, statuses: list, editor_ids: OB.readPicker(el, 'ts-editors') }); close(); await reload(root); OB.success('Настройки сохранены'); } catch (e) { OB.error(e); }
+        };
+      },
+    });
+  }
+  OB.views.timesheet = { render };
+})();
+
+</script>
+  <script>
 /* /js/views/feedback.js */
 // Обратная связь: ошибки и пожелания сотрудников, разбор администратором, выгрузка в шаблон.
 (function () {
@@ -4151,9 +4813,10 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
             <div style="font-size:16px;font-weight:700">${OB.esc(f.title)}</div><div class="muted small mt-4">${OB.esc(f.user_name)} · предложено ${OB.fmtDateTime(f.created_at)}${f.completed_at ? ` · реализовано ${OB.fmtDateTime(f.completed_at)}` : ''}</div>
             ${f.body ? `<div class="mt-12" style="white-space:pre-wrap;word-break:break-word;line-height:1.55">${OB.esc(f.body)}</div>` : ''}
             <div class="divider"></div><div class="section-title">Комментарии</div>
-            ${commentsOf(id).map(c => `<div class="comment-item">${OB.avatar(OB.user(c.user_id) || { display_name: c.user_name })}<div class="grow"><div class="meta"><b>${OB.esc(c.user_name)}</b><span>${OB.fmtDateTime(c.created_at)}</span>${(OB.mode === 'offline' ? c.id < 0 : admin || c.user_id === me.id) ? `<button class="link-btn" data-fb-cdel="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.esc(c.body)}</div></div></div>`).join('') || '<div class="muted small mt-8">Комментариев пока нет.</div>'}
+            ${commentsOf(id).map(c => `<div class="comment-item">${OB.avatar(OB.user(c.user_id) || { display_name: c.user_name })}<div class="grow"><div class="meta"><b>${OB.esc(c.user_name)}</b><span>${OB.fmtDateTime(c.created_at)}</span>${(OB.mode === 'offline' ? c.id < 0 : admin || c.user_id === me.id) ? `<button class="link-btn" data-fb-cdel="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.richText(c.body)}</div></div></div>`).join('') || '<div class="muted small mt-8">Комментариев пока нет.</div>'}
             <textarea class="textarea mt-12" rows="2" data-fb-ctext maxlength="5000" placeholder="Написать комментарий…"></textarea>
             <div class="modal-foot modal-foot-inline">${admin || (OB.mode === 'offline' && f.id < 0) ? `<button class="btn btn-danger-soft left" data-fb-del>${OB.icon('trash', 14)} Удалить</button>` : ''}${canEdit(f) ? `<button class="btn" data-fb-edit>${OB.icon('edit', 14)} Изменить</button>` : ''}${admin ? `<button class="btn" data-fb-toggle>${f.status === 'done' ? 'Вернуть в открытые' : `${OB.icon('check', 14)} Выполнено`}</button>` : ''}<button class="btn btn-primary" data-fb-csend>${OB.icon('message', 14)} Отправить комментарий</button></div>`;
+          OB.bindMentions(box.querySelector('[data-fb-ctext]'), () => OB.state.users);
           const on = (sel, fn) => { const b = box.querySelector(sel); if (b) b.onclick = fn; };
           on('[data-fb-csend]', async () => { const body = box.querySelector('[data-fb-ctext]').value.trim(); if (!body) return; try { await OB.api('POST', `/api/feedback/${id}/comments`, { body }); await refresh(); } catch (e) { OB.error(e); } });
           box.querySelectorAll('[data-fb-cdel]').forEach(b => b.onclick = async () => { if (!await OB.confirm({ title: 'Удалить комментарий?', text: 'Вернуть его нельзя.', confirmText: 'Удалить' })) return; try { await OB.api('DELETE', '/api/feedback-comments/' + b.dataset.fbCdel); await refresh(); } catch (e) { OB.error(e); } });
@@ -4177,7 +4840,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       for (const f of part) {
         lines.push('', `${++i}. [${KINDS[f.kind]}] ${f.title}`, `   Обращение №${f.id} от ${day(f.created_at)}`);
         if (f.body) lines.push('   Описание:', ...f.body.split(/\r?\n/).map(l => '     ' + l));
-        const c = commentsOf(f.id); if (c.length) lines.push('   Комментарии:', ...c.map(x => `     - ${x.body.replace(/\r?\n/g, ' ')}`));
+        const c = commentsOf(f.id); if (c.length) lines.push('   Комментарии:', ...c.map(x => `     - ${OB.hideMentions(x.body).replace(/\r?\n/g, ' ')}`));
       }
     }
     return lines.join('\r\n') + '\r\n';
@@ -4194,6 +4857,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       },
     });
   }
+  OB.openFeedback = openItem;
   OB.views.feedback = { render };
 })();
 
@@ -4246,6 +4910,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     project_group_add: 'Группа добавлена в проект', project_group_remove: 'Группа убрана из проекта', group_create: 'Создание группы', group_update: 'Изменение группы', group_delete: 'Удаление группы',
     profile_update: 'Изменение профиля', personal_view: 'Просмотр личных данных', personal_update: 'Изменение личных данных', personal_access: 'Доступ к личным данным', attachment_create: 'Добавлен файл', attachment_delete: 'Удалён файл',
     feedback_create: 'Новое обращение', feedback_update: 'Изменение обращения', feedback_done: 'Обращение выполнено', feedback_reopen: 'Обращение возвращено', feedback_delete: 'Удаление обращения', feedback_comment: 'Комментарий к обращению',
+    topic_create: 'Новая тема обсуждения', topic_update: 'Изменение темы', topic_close: 'Завершение темы', topic_reopen: 'Тема возвращена из архива', topic_delete: 'Удаление темы', topic_comment: 'Комментарий в обсуждении', topic_comment_delete: 'Удаление комментария в обсуждении',
+    timesheet_add: 'Записи в табель', timesheet_update: 'Изменение табеля', timesheet_delete: 'Удаление из табеля', timesheet_settings: 'Настройки табеля',
     task_create: 'Создание задачи', task_update: 'Изменение задачи', comment_create: 'Новый комментарий', comment_delete: 'Удаление комментария', task_delete: 'Удаление задачи', status_create: 'Новый статус', status_update: 'Изменение статуса', status_delete: 'Удаление статуса',
     field_create: 'Новое поле', field_update: 'Изменение поля', field_delete: 'Удаление поля', board_create: 'Новая доска', board_update: 'Изменение доски', board_delete: 'Удаление доски', sprint_create: 'Новый спринт', sprint_delete: 'Удаление спринта',
     dashboard_create: 'Новая панель', dashboard_update: 'Изменение панели', dashboard_delete: 'Удаление панели', report_create: 'Новый отчёт', report_update: 'Изменение отчёта', report_delete: 'Удаление отчёта',
@@ -4654,8 +5320,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
   const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
-  // Разделы, которых не было до 1.3.0, 1.4.0 и 1.5.0: в старых данных и снимках их нет.
-  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links', 'notifications'];
+  // Разделы, которых не было до 1.3.0, 1.4.0, 1.5.0 и 1.6.0: в старых данных и снимках их нет.
+  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links', 'notifications', 'notices', 'topics', 'topic_posts'];
   const COLLECTIONS = [
     { name: 'projects', entity: 'project', keys: PROJECT_KEYS },
     { name: 'tasks', entity: 'task', keys: TASK_KEYS },
@@ -4684,6 +5350,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   function withAssignees(t) { if (t && !t.assignee_ids && 'assignee_id' in t) t.assignee_ids = t.assignee_id ? [t.assignee_id] : []; }
   function upgradeState(st) {
     for (const k of NEW_LISTS) if (!Array.isArray(st[k])) st[k] = [];
+    if (st.notices.length) { st.notifications = st.notifications.concat(st.notices).sort((a, b) => b.id - a.id); st.notices = []; }
     for (const t of st.tasks) withAssignees(t);
     for (const p of st.projects) if (p.avatar === undefined) p.avatar = '';
   }
@@ -4845,6 +5512,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       if (!to.feedback.some(f => f.id === parent)) { report.dropped.push('комментарий: ' + c.body.slice(0, 60)); continue; }
       to.feedback_comments.push({ ...clone(c), feedback_id: parent }); report.kept++;
     }
+    for (const p of from.topic_posts) {
+      if (p.id > 0 || mappings[clientIdOf('topic_post', p)]) continue;
+      if (!to.topics.some(t => t.id === p.topic_id && !t.closed_at)) { report.dropped.push('комментарий: ' + p.body.slice(0, 60)); continue; }
+      to.topic_posts.push(clone(p)); report.kept++;
+    }
     const ackedComments = (acked && acked.changes.comments) || [];
     for (const d of (prev.deleted && prev.deleted.comments) || []) {
       if (d.client_id && !mappings[d.client_id]) { next.deleted.comments.push(d); continue; }
@@ -4907,7 +5579,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       if (!db || !state) throw err('Нет загруженных данных для экспорта.');
       const pkg = {
         format: FORMAT, version: VERSION, kind: 'changes', userId: db.identity.userId, username: db.identity.username,
-        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { projects: [], tasks: [], notes: [], events: [], comments: [], feedback: [], feedback_comments: [] },
+        deviceId: db.identity.deviceId, serverId: db.identity.serverId || undefined, exportId: uuid(), generatedAt: now(), serverCursor: db.identity.serverCursor, changes: { projects: [], tasks: [], notes: [], events: [], comments: [], feedback: [], feedback_comments: [], topic_posts: [] },
       };
       const taskRef = (id) => { const t = id < 0 ? state.tasks.find(x => x.id === id) : null; return t ? { task_client_id: clientIdOf('task', t) } : {}; };
       const base = db.base || { tasks: {}, notes: {}, events: {} };
@@ -4945,6 +5617,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         const parent = c.feedback_id < 0 ? state.feedback.find(f => f.id === c.feedback_id) : null;
         pkg.changes.feedback_comments.push({ client_id: clientIdOf('feedback_comment', c), feedback_id: c.feedback_id, ...(parent ? { feedback_client_id: clientIdOf('feedback', parent) } : {}), values: { body: c.body } });
       }
+      for (const p of state.topic_posts) if (p.id < 0) pkg.changes.topic_posts.push({ client_id: clientIdOf('topic_post', p), topic_id: p.topic_id, values: { body: p.body } });
       return clone(pkg);
     },
     /** Запоминает выгруженный пакет, чтобы отличить в ответе уже обработанные правки от более поздних. */
@@ -4987,6 +5660,14 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     state.feedback_comments.push({ id: cid, _clientId: 'local-feedback_comment-' + uuid(), feedback_id: id, user_id: state.me.id, user_name: state.me.display_name, body, created_at: now() });
     save(); return { id: cid };
   }
+  function commentTopic(id, b) {
+    const t = state.topics.find(x => x.id === id); if (!t) throw err('Тема не найдена', 404);
+    if (t.closed_at) throw err('Тема в архиве: она доступна только для чтения');
+    const body = String(b.body || '').trim(); if (!body || b.poll) throw err(b.poll ? 'Опросы создаются на компьютере' : 'Комментарий пуст');
+    const pid = nextLocalId();
+    state.topic_posts.push({ id: pid, _clientId: 'local-topic_post-' + uuid(), topic_id: id, user_id: state.me.id, user_name: state.me.display_name, body, poll: null, images: [], reactions: [], created_at: now() });
+    save(); return { id: pid };
+  }
   /** Менять с телефона можно только то, что ещё не ушло на компьютер. */
   function localIndex(list, id) {
     const i = list.findIndex(x => x.id === id); if (i < 0) throw err('Запись не найдена', 404);
@@ -5014,7 +5695,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (!statuses.length) throw err('В проекте нет статусов');
     const s = body.status_id ? statuses.find(x => x.id === Number(body.status_id)) : statuses[0]; if (!s) throw err('Статус не принадлежит проекту');
     const ts = now(); const numNext = (p.next_task_number || (Math.max(0, ...state.tasks.filter(t => t.project_id === pid).map(t => t.number || 0)) + 1)); p.next_task_number = numNext + 1; p.updated_at = ts;
-    const chosen = (body.control_ids || []).map(Number).filter(Boolean), control = chosen.length ? chosen : OB.defaultControl(pid), full = control.length ? control.includes(state.me.id) : OB.canEditProject(pid);
+    const chosen = (body.control_ids || []).map(Number).filter(Boolean), control = chosen.length ? chosen : OB.defaultControl(pid), full = control.length ? control.includes(state.me.id) || p.owner_id === state.me.id : OB.canEditProject(pid);
     const review = s.category === 'done' && !full ? reviewStatus(pid) : null, target = review || s;
     const id = nextLocalId(); const assignees = assigneesFrom(body) || []; const done = target.category === 'done';
     const task = {
@@ -5056,7 +5737,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       t.assignee_ids = ids; t.assignee_id = ids[0] || null;
       if (!ids.some(x => old.includes(x))) { t.assigned_at = ids.length ? ts : null; historyPush(id, 'assigned_at', null, t.assigned_at); }
     }
-    if (b.control_ids !== undefined && set('control_ids', b.control_ids.map(Number))) t.can_edit = t.control_ids.includes(state.me.id);
+    if (b.control_ids !== undefined && set('control_ids', b.control_ids.map(Number))) t.can_edit = t.control_ids.includes(state.me.id) || OB.project(t.project_id)?.owner_id === state.me.id;
     for (const k of ['start_date', 'due_date', 'planned_date', 'actual_date']) if (b[k] !== undefined) set(k, b[k] || null);
     if (b.estimate_minutes !== undefined) set('estimate_minutes', Number(b.estimate_minutes) || 0);
     if (b.spent_minutes !== undefined) set('spent_minutes', Number(b.spent_minutes) || 0);
@@ -5121,6 +5802,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       else if (path === '/api/events') result = createEvent(body || {});
       else if (path === '/api/feedback') result = createFeedback(body || {});
       else if (/^\/api\/feedback\/-?\d+\/comments$/.test(path)) result = commentFeedback(Number(path.split('/')[3]), body || {});
+      else if (/^\/api\/topics\/\d+\/posts$/.test(path)) result = commentTopic(Number(path.split('/')[3]), body || {});
       else if (path === '/api/dashboards') { const id = nextLocalId(); state.dashboards.push({ id, owner_id: state.me.id, name: String(body.name || 'Моя панель'), shared: false, widgets: clone(body.widgets || []), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else if (path === '/api/reports') { const id = nextLocalId(); state.reports.push({ id, owner_id: state.me.id, name: String(body.name || 'Отчёт'), shared: false, config: clone(body.config || {}), created_at: ts, updated_at: ts }); save(); result = { id }; }
       else result = route(/^\/api\/tasks\/(-?\d+)\/comments$/, id => { const t = requireTask(Number(id)); requireWrite(t.project_id); const txt = String((body || {}).body || '').trim(); if (!txt) throw err('Комментарий пуст'); const cid = nextLocalId(); state.comments.push({ id: cid, _clientId: 'local-comment-' + uuid(), task_id: t.id, user_id: state.me.id, body: txt, created_at: ts, updated_at: ts }); historyPush(t.id, 'comment', null, txt.slice(0, 200)); t.updated_at = ts; save(); return { id: cid }; });
@@ -5138,6 +5820,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => deleteTask(Number(id)));
       if (result === undefined) result = route(/^\/api\/feedback\/(-?\d+)$/, id => { const n = Number(id); state.feedback.splice(localIndex(state.feedback, n), 1); state.feedback_comments = state.feedback_comments.filter(c => c.feedback_id !== n); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/feedback-comments\/(-?\d+)$/, id => { state.feedback_comments.splice(localIndex(state.feedback_comments, Number(id)), 1); save(); return { ok: true }; });
+      if (result === undefined) result = route(/^\/api\/topic-posts\/(-?\d+)$/, id => { state.topic_posts.splice(localIndex(state.topic_posts, Number(id)), 1); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/comments\/(-?\d+)$/, id => { const idx = state.comments.findIndex(c => c.id === Number(id)); if (idx < 0) throw err('Комментарий не найден', 404); if (state.comments[idx].user_id !== state.me.id) throw err('Можно удалить только свой комментарий', 403); const [removed] = state.comments.splice(idx, 1); trackDeletion('comments', removed); save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => deleteNote(Number(id)));
       if (result === undefined) result = route(/^\/api\/events\/(-?\d+)$/, id => deleteEvent(Number(id)));
@@ -5290,9 +5973,9 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const ROUTES = {
     dashboard: { title: 'Обзор', label: 'Дашборд' }, tasks: { title: 'Задачи', label: 'Задачи' }, projects: { title: 'Проекты и отделы', label: 'Проекты' },
     boards: { title: 'Agile-доски', label: 'Доски' }, gantt: { title: 'Диаграмма Ганта', label: 'Гант' }, calendar: { title: 'Календарь', label: 'Календарь' },
-    reports: { title: 'Отчёты', label: 'Отчёты' }, notes: { title: 'Заметки', label: 'Заметки' }, feedback: { title: 'Обратная связь', label: 'Обратная связь' }, people: { title: 'Сотрудники', label: 'Сотрудники' }, admin: { title: 'Администрирование', label: 'Админ' }, sync: { title: 'USB-синхронизация', label: 'USB-синхронизация' },
+    reports: { title: 'Отчёты', label: 'Отчёты' }, notes: { title: 'Заметки', label: 'Заметки' }, topics: { title: 'Обсуждения', label: 'Обсуждения' }, timesheet: { title: 'Табель учёта рабочего времени', label: 'Табель' }, feedback: { title: 'Обратная связь', label: 'Обратная связь' }, people: { title: 'Сотрудники', label: 'Сотрудники' }, admin: { title: 'Администрирование', label: 'Админ' }, sync: { title: 'USB-синхронизация', label: 'USB-синхронизация' },
   };
-  const NAV_ICONS = { dashboard: 'dashboard', tasks: 'tasks', projects: 'folder', boards: 'board', gantt: 'gantt', calendar: 'calendar', reports: 'reports', notes: 'notes', feedback: 'message', admin: 'shield', sync: 'usb' };
+  const NAV_ICONS = { dashboard: 'dashboard', tasks: 'tasks', projects: 'folder', boards: 'board', gantt: 'gantt', calendar: 'calendar', reports: 'reports', notes: 'notes', feedback: 'info', admin: 'shield', sync: 'usb' };
 
   OB.emit = function (event) {
     if (event === 'unauthorized' && OB.screen === 'app' && !unauthorizedLock) {
@@ -5414,7 +6097,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       <aside class="sidebar" id="sidebar" aria-label="Основная навигация">
         <div class="sidebar-brand" data-brand><span class="logo-mark"></span><div><div class="name">Орбита</div><div class="sub">офлайн · рабочее пространство</div></div></div>
         <div class="side-label">Работа</div>
-        <nav class="side-nav">${navItem('dashboard', 'Обзор', NAV_ICONS.dashboard)}${navItem('tasks', 'Задачи', NAV_ICONS.tasks, myActive)}${navItem('projects', 'Проекты и отделы', NAV_ICONS.projects)}${navItem('boards', 'Agile-доски', NAV_ICONS.boards)}${navItem('gantt', 'Диаграмма Ганта', NAV_ICONS.gantt)}${navItem('calendar', 'Календарь', NAV_ICONS.calendar)}${navItem('reports', 'Отчёты', NAV_ICONS.reports)}${navItem('notes', 'Заметки', NAV_ICONS.notes)}${!offline && me.is_leader ? navItem('people', 'Сотрудники', 'users') : ''}</nav>
+        <nav class="side-nav">${navItem('dashboard', 'Обзор', NAV_ICONS.dashboard)}${navItem('tasks', 'Задачи', NAV_ICONS.tasks, myActive)}${navItem('projects', 'Проекты и отделы', NAV_ICONS.projects)}${navItem('boards', 'Agile-доски', NAV_ICONS.boards)}${navItem('gantt', 'Диаграмма Ганта', NAV_ICONS.gantt)}${navItem('calendar', 'Календарь', NAV_ICONS.calendar)}${navItem('reports', 'Отчёты', NAV_ICONS.reports)}${navItem('notes', 'Заметки', NAV_ICONS.notes)}${navItem('topics', 'Обсуждения', 'message')}${!offline && me.can_timesheet ? navItem('timesheet', 'Табель учёта рабочего времени', 'clock') : ''}${!offline && me.is_leader ? navItem('people', 'Сотрудники', 'users') : ''}</nav>
         ${projects.length ? `<div class="side-label">Проекты</div><div class="side-projects">${projects.map(p => `<button class="side-project" data-side-project="${p.id}" title="${OB.esc(p.name)}"><span class="dot" style="background:${OB.esc(p.color || '#6366f1')}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${OB.esc(p.name)}</span><span class="key">${OB.esc(p.key)}</span></button>`).join('')}</div>` : ''}
         <div class="side-label">Система</div><nav class="side-nav">${navItem('feedback', 'Обратная связь', NAV_ICONS.feedback)}${navItem('sync', 'USB-синхронизация', NAV_ICONS.sync)}${admin ? navItem('admin', 'Администрирование', NAV_ICONS.admin) : ''}</nav>
         <div class="sidebar-bottom"><div class="net-badge ${offline ? 'offline' : ''}"><span class="pulse"></span>${offline ? 'Автономно · USB-режим' : 'Только локальная сеть · без интернета'}</div><button class="side-user" data-open-profile><span>${OB.avatar(me)}</span><div class="grow"><div class="name">${OB.esc(me.display_name)}</div><div class="role">${OB.roleLabel(me.role)}${me.impersonated_by ? ' · режим бога' : ''}</div></div>${icon('more', 16)}</button></div>

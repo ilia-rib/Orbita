@@ -10,6 +10,8 @@ import { registerPeople } from './src/people.mjs';
 import { registerFiles } from './src/files.mjs';
 import { registerFeedback } from './src/feedback.mjs';
 import { registerLinks } from './src/links.mjs';
+import { registerTopics, remindTopics } from './src/topics.mjs';
+import { registerTimesheet } from './src/timesheet.mjs';
 import { registerSync } from './src/sync.mjs';
 import { registerWorkflow } from './src/workflow.mjs';
 import { createDesktopWatch } from './src/desktop.mjs';
@@ -79,7 +81,7 @@ export async function startServer(options = {}) {
     },
   }) : null;
   const api = createApi({ db, dataDir, port, host, log, desktop });
-  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerWorkflow, registerSync]) register(api, { db });
+  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerWorkflow, registerTopics, registerTimesheet, registerSync]) register(api, { db });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -157,11 +159,15 @@ export async function startServer(options = {}) {
     catch (e) { log.error('audit', 'Не удалось очистить журнал действий', {}, e); }
   };
   prune();
+  // Срок темы наступает и без чьих-либо действий, поэтому сроки проверяются каждый час.
+  const remind = () => { try { remindTopics(db); } catch (e) { log.error('topics', 'Не удалось проверить сроки обсуждений', {}, e); } };
+  remind();
+  const remindTimer = setInterval(remind, 3600 * 1000); remindTimer.unref();
   const pruneTimer = setInterval(prune, 24 * 3600 * 1000); pruneTimer.unref();
   return {
     log, server, db, api, port: actualPort, host, dataDir, localUrl, lanUrls,
     async close() {
-      clearInterval(pruneTimer);
+      clearInterval(pruneTimer); clearInterval(remindTimer);
       desktop?.close();
       // Незавершённые соединения не должны задерживать остановку: при закрытии окна Windows даёт несколько секунд.
       const force = setTimeout(() => server.closeAllConnections(), 2000);

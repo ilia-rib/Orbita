@@ -5,14 +5,23 @@
   const TEXT = {
     assigned: ['user', 'назначил(а) вам задачу'], review: ['check', 'передал(а) задачу вам на проверку'],
     started: ['clock', 'принял(а) задачу в работу'], done: ['check', 'завершил(а) задачу'],
+    mention: ['message', 'упомянул(а) вас в комментарии:'], topic_added: ['message', 'добавил(а) вас в обсуждение'], topic_closed: ['check', 'завершил(а) обсуждение'], topic_due: ['clock', 'Подошёл срок обсуждения:'],
   };
+  /** О чём уведомление: { key, title, open }. */
+  function target(n) {
+    if (n.topic_id) { const t = (OB.state.topics || []).find(x => x.id === n.topic_id); return { key: '', title: t ? t.title : 'Тема недоступна', open: () => { location.hash = '#/topics?topic=' + n.topic_id; } }; }
+    if (n.feedback_id) { const f = (OB.state.feedback || []).find(x => x.id === n.feedback_id); return { key: '', title: f ? f.title : 'Обращение удалено', open: () => { if (f) OB.openFeedback(f.id); } }; }
+    const t = OB.task(n.task_id); return { key: t ? t.key : '', title: t ? t.title : 'Задача недоступна', open: () => OB.openTask(n.task_id, { onChanged: () => OB.rerender() }) };
+  }
+  const actor = (n) => (n.kind === 'topic_due' ? '' : n.actor_name || 'Система');
   const list = () => (OB.state && OB.state.notifications) || [];
   const unread = () => list().filter(n => !n.read_at);
-  const phrase = (n) => { const t = OB.task(n.task_id); return `${n.actor_name || 'Система'} ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]} ${t ? `${t.key} · ${t.title}` : ''}`; };
+  const phrase = (n) => { const t = target(n); return `${actor(n)} ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]} ${t.key ? t.key + ' · ' : ''}${t.title}`.trim(); };
   let lastSeen = null, owner = null;
 
   /** Обновляет счётчик на колокольчике и в заголовке вкладки; о новых уведомлениях сообщает всплывающим текстом. */
   OB.updateBell = function () {
+    OB.updateTopicCount();
     const bell = document.getElementById('bell-btn'), me = OB.me(); if (!bell || !me) return;
     const n = unread().length, max = Math.max(0, ...list().map(x => x.id));
     bell.querySelector('.bell-count').textContent = n > 99 ? '99+' : n; bell.querySelector('.bell-count').classList.toggle('hidden', !n);
@@ -29,10 +38,10 @@
     const items = list();
     OB.openModal({
       title: 'Уведомления', size: 'md',
-      body: `${items.length ? `<div class="notify-list">${items.map(n => { const t = OB.task(n.task_id); return `<button type="button" class="notify-row ${n.read_at ? '' : 'unread'}" data-notify="${n.id}">${OB.icon((TEXT[n.kind] || ['info'])[0], 16)}<span class="grow"><b>${OB.esc(n.actor_name || 'Система')}</b> ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]}<br><span class="task-key">${OB.esc(t ? t.key : '')}</span> ${OB.esc(t ? t.title : 'Задача недоступна')}</span><span class="muted small nowrap">${OB.timeAgo(n.created_at)}</span></button>`; }).join('')}</div>` : OB.emptyState('check', 'Уведомлений нет', 'Здесь появятся назначенные вам задачи, задачи на проверку, а у руководителей — ещё начало и завершение задач.')}
+      body: `${items.length ? `<div class="notify-list">${items.map(n => { const t = target(n); return `<button type="button" class="notify-row ${n.read_at ? '' : 'unread'}" data-notify="${n.id}">${OB.icon((TEXT[n.kind] || ['info'])[0], 16)}<span class="grow"><b>${OB.esc(actor(n))}</b> ${(TEXT[n.kind] || ['', 'изменил(а) задачу'])[1]}<br>${t.key ? `<span class="task-key">${OB.esc(t.key)}</span> ` : ''}${OB.esc(t.title)}</span><span class="muted small nowrap">${OB.timeAgo(n.created_at)}</span></button>`; }).join('')}</div>` : OB.emptyState('check', 'Уведомлений нет', 'Здесь появятся назначенные вам задачи, задачи на проверку, а у руководителей — ещё начало и завершение задач.')}
         ${items.some(n => !n.read_at) ? '<div class="modal-foot modal-foot-inline"><button class="btn" data-notify-all>Отметить все прочитанными</button></div>' : ''}`,
       onMount(el, close) {
-        el.querySelectorAll('[data-notify]').forEach(b => b.onclick = () => { const n = items.find(x => x.id === Number(b.dataset.notify)); close(); if (!n.read_at) markRead([n.id]); OB.openTask(n.task_id, { onChanged: () => OB.rerender() }); });
+        el.querySelectorAll('[data-notify]').forEach(b => b.onclick = () => { const n = items.find(x => x.id === Number(b.dataset.notify)); close(); if (!n.read_at) markRead([n.id]); target(n).open(); });
         el.querySelector('[data-notify-all]')?.addEventListener('click', () => { close(); markRead(); });
       },
     });

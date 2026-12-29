@@ -92,9 +92,10 @@
             <div style="font-size:16px;font-weight:700">${OB.esc(f.title)}</div><div class="muted small mt-4">${OB.esc(f.user_name)} · предложено ${OB.fmtDateTime(f.created_at)}${f.completed_at ? ` · реализовано ${OB.fmtDateTime(f.completed_at)}` : ''}</div>
             ${f.body ? `<div class="mt-12" style="white-space:pre-wrap;word-break:break-word;line-height:1.55">${OB.esc(f.body)}</div>` : ''}
             <div class="divider"></div><div class="section-title">Комментарии</div>
-            ${commentsOf(id).map(c => `<div class="comment-item">${OB.avatar(OB.user(c.user_id) || { display_name: c.user_name })}<div class="grow"><div class="meta"><b>${OB.esc(c.user_name)}</b><span>${OB.fmtDateTime(c.created_at)}</span>${(OB.mode === 'offline' ? c.id < 0 : admin || c.user_id === me.id) ? `<button class="link-btn" data-fb-cdel="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.esc(c.body)}</div></div></div>`).join('') || '<div class="muted small mt-8">Комментариев пока нет.</div>'}
+            ${commentsOf(id).map(c => `<div class="comment-item">${OB.avatar(OB.user(c.user_id) || { display_name: c.user_name })}<div class="grow"><div class="meta"><b>${OB.esc(c.user_name)}</b><span>${OB.fmtDateTime(c.created_at)}</span>${(OB.mode === 'offline' ? c.id < 0 : admin || c.user_id === me.id) ? `<button class="link-btn" data-fb-cdel="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.richText(c.body)}</div></div></div>`).join('') || '<div class="muted small mt-8">Комментариев пока нет.</div>'}
             <textarea class="textarea mt-12" rows="2" data-fb-ctext maxlength="5000" placeholder="Написать комментарий…"></textarea>
             <div class="modal-foot modal-foot-inline">${admin || (OB.mode === 'offline' && f.id < 0) ? `<button class="btn btn-danger-soft left" data-fb-del>${OB.icon('trash', 14)} Удалить</button>` : ''}${canEdit(f) ? `<button class="btn" data-fb-edit>${OB.icon('edit', 14)} Изменить</button>` : ''}${admin ? `<button class="btn" data-fb-toggle>${f.status === 'done' ? 'Вернуть в открытые' : `${OB.icon('check', 14)} Выполнено`}</button>` : ''}<button class="btn btn-primary" data-fb-csend>${OB.icon('message', 14)} Отправить комментарий</button></div>`;
+          OB.bindMentions(box.querySelector('[data-fb-ctext]'), () => OB.state.users);
           const on = (sel, fn) => { const b = box.querySelector(sel); if (b) b.onclick = fn; };
           on('[data-fb-csend]', async () => { const body = box.querySelector('[data-fb-ctext]').value.trim(); if (!body) return; try { await OB.api('POST', `/api/feedback/${id}/comments`, { body }); await refresh(); } catch (e) { OB.error(e); } });
           box.querySelectorAll('[data-fb-cdel]').forEach(b => b.onclick = async () => { if (!await OB.confirm({ title: 'Удалить комментарий?', text: 'Вернуть его нельзя.', confirmText: 'Удалить' })) return; try { await OB.api('DELETE', '/api/feedback-comments/' + b.dataset.fbCdel); await refresh(); } catch (e) { OB.error(e); } });
@@ -118,7 +119,7 @@
       for (const f of part) {
         lines.push('', `${++i}. [${KINDS[f.kind]}] ${f.title}`, `   Обращение №${f.id} от ${day(f.created_at)}`);
         if (f.body) lines.push('   Описание:', ...f.body.split(/\r?\n/).map(l => '     ' + l));
-        const c = commentsOf(f.id); if (c.length) lines.push('   Комментарии:', ...c.map(x => `     - ${x.body.replace(/\r?\n/g, ' ')}`));
+        const c = commentsOf(f.id); if (c.length) lines.push('   Комментарии:', ...c.map(x => `     - ${OB.hideMentions(x.body).replace(/\r?\n/g, ' ')}`));
       }
     }
     return lines.join('\r\n') + '\r\n';
@@ -135,5 +136,6 @@
       },
     });
   }
+  OB.openFeedback = openItem;
   OB.views.feedback = { render };
 })();

@@ -64,7 +64,10 @@ test('Орбита: полный сценарий API, права, автоза�
   assert.equal(r.data.projects.length, 2);
   r = await call(ivanToken, 'GET', '/api/state');
   assert.equal(r.data.projects.length, 1, 'обычный пользователь не видит чужие проекты');
-  r = await call(ivanToken, 'POST', '/api/projects', { department_id: firstProject.department_id, key: 'NOPE', name: 'Нельзя' });
+  // С 1.6.0 сотрудник создаёт проекты, но только в своём отделе.
+  const alien = await call(adminToken, 'POST', '/api/departments', { name: 'Чужой отдел' });
+  assert.equal(alien.status, 200, JSON.stringify(alien.data));
+  r = await call(ivanToken, 'POST', '/api/projects', { department_id: alien.data.id, key: 'NOPE', name: 'Нельзя' });
   assert.equal(r.status, 403);
 
   // Участники проекта

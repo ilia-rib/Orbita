@@ -102,7 +102,11 @@ export function projectRole(db, user, projectId) {
 export function canAccessProject(db, user, projectId) { return projectRole(db, user, projectId) !== null; }
 export function canManageProject(db, user, projectId) { return projectRole(db, user, projectId) === 'manager'; }
 
-export function canCreateProjects(db, user) {
+/** Создавать проекты могут все, кроме читателей. */
+export const canCreateProjects = (user) => user.role !== 'reader';
+
+/** Администратор, руководитель или участник группы с ролью руководителя. */
+export function isManagerial(db, user) {
   if (['admin', 'manager'].includes(user.role)) return true;
   return user.role !== 'reader' && !!db.get("SELECT 1 AS x FROM group_members gm JOIN user_groups g ON g.id=gm.group_id WHERE gm.user_id=? AND g.role='manager'", user.id);
 }

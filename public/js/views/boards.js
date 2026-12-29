@@ -24,11 +24,11 @@
     history.replaceState(null, '', '#/boards' + (ids.length ? '?project=' + ids.join(',') : ''));
   }
 
-  /** Колонки доски. Одноимённые статусы разных проектов одной категории сливаются в одну колонку. */
+  /** Колонки доски. Одноимённые статусы разных проектов сливаются в одну колонку, даже если их категории различаются. */
   function columnsOf(ids) {
     const map = new Map();
     for (const pid of ids) OB.projectStatuses(pid).forEach((s, i) => {
-      const key = ids.length > 1 ? `${s.category}|${s.name.trim().toLowerCase()}` : String(s.id);
+      const key = ids.length > 1 ? OB.statusKey(s) : String(s.id);
       if (!map.has(key)) map.set(key, { name: s.name, color: s.color, category: s.category, order: i, wip_limit: ids.length > 1 ? null : s.wip_limit, statuses: new Map(), ids: new Set() });
       const col = map.get(key); if (!col.statuses.has(pid)) col.statuses.set(pid, s.id); col.ids.add(s.id); col.order = Math.max(col.order, i);
     });
@@ -127,7 +127,7 @@
     bodyBox.innerHTML = `
       ${visibleTasks.length || totalAll === 0 ? `<div class="${board.swimlane === 'none' ? 'board-wrap' : 'swimlanes'}">
         ${board.swimlane === 'none' ? columns.map(s => columnHtml(s, visibleTasks.filter(t => s.ids.has(t.status_id)))).join('')
-          : lanes.map(l => `<div class="swimlane-title"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${OB.esc(l.color || '#5b5bd6')};display:inline-block"></span>${OB.esc(l.label)}<span class="pill-count">${l.tasks.length}</span></div><div class="swimlane-cols">${(l.columns || columns).map(s => columnHtml(s, l.tasks.filter(t => s.ids.has(t.status_id)), l.columns && l.key)).join('')}</div>`).join('')}
+          : lanes.map((l, i) => `<div class="swimlane-title" ${l.columns ? `data-lane="${l.key}"` : ''}><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${OB.esc(l.color || '#5b5bd6')};display:inline-block"></span>${OB.esc(l.label)}<span class="pill-count">${l.tasks.length}</span>${l.columns && lanes.length > 1 ? `<span class="lane-move"><button type="button" class="icon-btn" data-lane-move="-1" title="Поднять проект" aria-label="Поднять проект" ${i ? '' : 'disabled'}>${OB.icon('chevronUp', 16)}</button><button type="button" class="icon-btn" data-lane-move="1" title="Опустить проект" aria-label="Опустить проект" ${i < lanes.length - 1 ? '' : 'disabled'}>${OB.icon('chevronDown', 16)}</button></span>` : ''}</div><div class="swimlane-cols">${(l.columns || columns).map(s => columnHtml(s, l.tasks.filter(t => s.ids.has(t.status_id)), l.columns && l.key)).join('')}</div>`).join('')}
       </div>` : OB.emptyState('filter', 'Под фильтр не попала ни одна задача', 'Измените исполнителя, приоритет или поисковый запрос. Очистить фильтры можно кнопкой ниже.', `<button class="btn mt-8" data-action="clear-board-filters">${OB.icon('x', 14)} Сбросить фильтры</button>`)}
       <div class="gantt-legend"><span><i style="background:#fff;border:1px solid var(--line)"></i> Карточка открывается по клику</span><span>${OB.icon('grip', 13)} Перетаскивание карточки меняет статус</span>${OB.mode === 'offline' ? '<span>USB-режим: изменения сохраняются на устройстве</span>' : ''}</div>`;
 
@@ -142,6 +142,12 @@
     root.querySelectorAll('[data-add-to]').forEach(b => b.onclick = () => { const col = columns[b.dataset.addTo], to = Number(b.dataset.addProject); OB.openTask(null, { projectId: to, statusId: col.statuses.get(to), onChanged: () => OB.rerender() }); });
     root.querySelector('[data-action="board-edit"]')?.addEventListener('click', () => openBoardEditor(pid, board, root));
     root.querySelector('[data-action="new-board"]')?.addEventListener('click', () => openBoardEditor(pid, null, root));
+    // Порядок дорожек — это порядок выбранных проектов; он запоминается в браузере.
+    root.querySelectorAll('[data-lane-move]').forEach(b => b.onclick = () => {
+      const id = Number(b.closest('[data-lane]').dataset.lane), step = Number(b.dataset.laneMove), next = ids.slice(), i = next.indexOf(id);
+      next.splice(i, 1); next.splice(i + step, 0, id); select(next); draw(root);
+      const same = root.querySelector(`[data-lane="${id}"] [data-lane-move="${step}"]`); same.closest('[data-lane]').scrollIntoView({ block: 'nearest' }); if (!same.disabled) same.focus();
+    });
     root.querySelectorAll('[data-card-id]').forEach(card => {
       card.addEventListener('click', (e) => { if (e.target.closest('select, button')) return; OB.openTask(Number(card.dataset.cardId), { onChanged: () => OB.rerender() }); });
       card.addEventListener('keydown', (e) => { if (e.key === 'Enter') OB.openTask(Number(card.dataset.cardId), { onChanged: () => OB.rerender() }); });

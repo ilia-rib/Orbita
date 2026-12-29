@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.5.0';
+  OB.VERSION = '1.6.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -122,6 +122,14 @@
   OB.task = (id) => (OB.state && OB.state.tasks.find(t => t.id === Number(id))) || null;
   OB.projectFields = (pid) => (OB.state ? OB.state.fields.filter(f => f.project_id === Number(pid)).sort((a, b) => a.position - b.position || a.id - b.id) : []);
   OB.projectStatuses = (pid) => (OB.state ? OB.state.statuses.filter(s => s.project_id === Number(pid)).sort((a, b) => a.position - b.position || a.id - b.id) : []);
+  /** Один и тот же статус в разных проектах — это записи с одинаковым названием. */
+  OB.statusKey = (s) => (s ? s.name.trim().toLowerCase().replace(/\s+/g, ' ') : '');
+  /** Объединяет одноимённые статусы: [{ key, name, color, ids }]. */
+  OB.mergeStatuses = function (list) {
+    const map = new Map();
+    for (const s of list) { const key = OB.statusKey(s); if (!map.has(key)) map.set(key, { key, name: s.name, color: s.color, ids: new Set() }); map.get(key).ids.add(s.id); }
+    return [...map.values()];
+  };
   OB.projectBoards = (pid) => (OB.state ? OB.state.boards.filter(b => b.project_id === Number(pid)) : []);
   /** Личные участники проекта. */
   OB.directMembers = (pid) => (OB.state ? OB.state.project_members.filter(m => m.project_id === Number(pid)).map(m => ({ ...m, user: OB.user(m.user_id) })).filter(m => m.user) : []);

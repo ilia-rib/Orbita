@@ -45,8 +45,16 @@ export function makePhone() {
   };
 }
 
+/** Возвращает базу к виду 1.5.0. */
+export function dropV7(d) {
+  d.exec(`PRAGMA foreign_keys=OFF; DROP INDEX idx_attachments_comment; ALTER TABLE attachments DROP COLUMN comment_id; ALTER TABLE projects DROP COLUMN owner_id;
+    DELETE FROM notifications WHERE task_id IS NULL; ALTER TABLE notifications DROP COLUMN topic_id; ALTER TABLE notifications DROP COLUMN feedback_id;`);
+  for (const x of ['topic_votes', 'topic_reactions', 'topic_images', 'topic_posts', 'topic_members', 'topics', 'timesheet_entries', 'timesheet_statuses', 'timesheet_editors']) d.exec(`DROP TABLE ${x}`);
+}
+
 /** Возвращает базу к виду 1.4.0. */
 export function dropV6(d) {
+  dropV7(d);
   d.exec('PRAGMA foreign_keys=OFF; DROP TABLE task_controllers; DROP TABLE notifications; ALTER TABLE statuses DROP COLUMN review; ALTER TABLE sessions DROP COLUMN desk;');
 }
 

@@ -2,6 +2,8 @@
 import { nowISO, cleanString, requireString, idList, HttpError } from './util.mjs';
 import { parseId } from './api.mjs';
 import { isAdmin, requireAdmin } from './auth.mjs';
+import { notifyOn } from './workflow.mjs';
+import { mentionedIds } from './mentions.mjs';
 import { audit } from './db.mjs';
 
 export function registerFeedback({ add }, { db }) {
@@ -58,9 +60,10 @@ export function registerFeedback({ add }, { db }) {
   });
 
   add('POST', '/api/feedback/:id/comments', (ctx) => {
-    const f = get(ctx.params.id), ts = nowISO();
+    const f = get(ctx.params.id), ts = nowISO(), body = requireString(ctx.body.body, 'Комментарий', { max: 5000 });
     const { id } = db.run('INSERT INTO feedback_comments (feedback_id,user_id,user_name,body,created_at) VALUES (?,?,?,?,?)',
-      f.id, ctx.user.id, ctx.user.display_name, requireString(ctx.body.body, 'Комментарий', { max: 5000 }), ts);
+      f.id, ctx.user.id, ctx.user.display_name, body, ts);
+    notifyOn(db, 'mention', { feedback_id: f.id }, mentionedIds(db, body), ctx.user.id, ts);
     audit(db, ctx.user.id, 'feedback_comment', 'feedback', f.id, f.title, ts);
     return { id };
   });

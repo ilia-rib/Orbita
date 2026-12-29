@@ -67,8 +67,8 @@
         return list.length ? list.map(compactTaskHTML).join('') : `<div class="empty-state" style="padding:24px 8px"><div class="empty-icon">${OB.icon('smile', 24)}</div><p>На вас нет активных задач. Отличный момент, чтобы запланировать следующую.</p></div>`;
       }
       case 'status_chart': {
-        const statuses = OB.projectStatuses(w.config.project_id).filter(s => !w.config.project_id || s.project_id === Number(w.config.project_id));
-        const groups = statuses.map(s => ({ label: s.name, value: tasks.filter(t => t.status_id === s.id).length, color: s.color })).filter(g => g.value > 0);
+        const statuses = OB.mergeStatuses(w.config.project_id ? OB.projectStatuses(w.config.project_id) : OB.state.statuses);
+        const groups = statuses.map(s => ({ label: s.name, value: tasks.filter(t => s.ids.has(t.status_id)).length, color: s.color })).filter(g => g.value > 0);
         if (!groups.length) return `<div class="empty-state" style="padding:24px 8px"><p>Пока нет задач для построения диаграммы.</p></div>`;
         return `<div class="donut-wrap">${OB.donut(groups, { total: tasks.length, label: 'задач' })}${OB.donutLegend(groups)}</div>`;
       }

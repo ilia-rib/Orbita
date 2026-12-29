@@ -17,7 +17,7 @@
   OB.readPicker = function (root, name) {
     const el = root.querySelector(`[data-picker="${name}"]`); if (!el || el.classList.contains('picker-static')) return undefined;
     // Порядок отметок сохраняется: первый отмеченный исполнитель — основной.
-    return Array.from(el.querySelectorAll('[data-picker-value]:checked')).sort((a, b) => (Number(a.dataset.order) || 0) - (Number(b.dataset.order) || 0)).map(i => Number(i.value));
+    return Array.from(el.querySelectorAll('[data-picker-value]:checked')).sort((a, b) => (Number(a.dataset.order) || 0) - (Number(b.dataset.order) || 0)).map(i => (Number.isNaN(Number(i.value)) ? i.value : Number(i.value)));
   };
   let order = 0;
   document.addEventListener('change', (e) => {
@@ -87,7 +87,8 @@
   const fmtSize = (n) => (n < 1024 ? `${n} Б` : n < 1048576 ? `${Math.round(n / 1024)} КБ` : `${(n / 1048576).toFixed(1)} МБ`);
   OB.fmtSize = fmtSize;
   /** target: { project_id } или { task_id, project_id }. */
-  OB.filesOf = (target) => (OB.state.attachments || []).filter(a => (target.task_id ? a.task_id === target.task_id : a.project_id === target.project_id && !a.task_id));
+  // Картинки из комментариев показываются в самих комментариях.
+  OB.filesOf = (target) => (OB.state.attachments || []).filter(a => (target.task_id ? a.task_id === target.task_id && !a.comment_id : a.project_id === target.project_id && !a.task_id));
   OB.filesHTML = function (target) {
     const files = OB.filesOf(target), offline = OB.mode === 'offline', me = OB.me();
     return `<div data-files>${files.map(a => { const u = OB.user(a.user_id); return `<div class="file-row">${OB.icon('file', 17)}<div class="grow" style="min-width:0"><div class="strong ellipsis">${OB.esc(a.name)}</div><div class="muted small">${fmtSize(a.size)} · ${OB.esc(u ? u.display_name : 'Пользователь удалён')} · ${OB.fmtDateTime(a.created_at)}</div></div>

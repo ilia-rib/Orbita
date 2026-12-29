@@ -1,7 +1,7 @@
 // Контроль задач, уведомления, перенос задачи в другой проект и создание проекта по образцу.
 import { nowISO, parseJson, HttpError } from './util.mjs';
 import { applyCustomDefaults, assigneesOf, checkAssignees, checkRequiredCustom, getProject, getTask, loadTask, parseId, projectWriters, saveAssignees, sanitizeCustomValue } from './api.mjs';
-import { canCreateProjects, projectRole, requireProjectWrite, requireTaskAccess, canViewPersonal } from './auth.mjs';
+import { isManagerial, projectRole, requireProjectWrite, requireTaskAccess, canViewPersonal } from './auth.mjs';
 import { audit, logChange, recordHistory } from './db.mjs';
 
 // ---------- контроль ----------
@@ -24,7 +24,13 @@ export function defaultControllers(db, project) {
  * Роли запоминаются, поэтому для списка задач правило создаётся один раз.
  */
 export function controlRule(db) {
-  const users = new Map(), roles = new Map();
+  const users = new Map(), roles = new Map(), owners = new Map();
+  // Сотрудник, создавший проект, управляет всеми его задачами, кто бы ни был указан в поле «Контроль».
+  const owns = (user, role, pid) => {
+    if (role !== 'manager') return false;
+    if (!owners.has(pid)) owners.set(pid, db.get('SELECT owner_id FROM projects WHERE id=?', pid)?.owner_id);
+    return owners.get(pid) === user.id;
+  };
   const writer = (uid, pid) => {
     const key = `${uid}:${pid}`;
     if (!roles.has(key)) {
@@ -35,7 +41,7 @@ export function controlRule(db) {
     return roles.get(key);
   };
   const effective = (task, ids) => ids.filter(id => writer(id, task.project_id));
-  return { effective, allows: (user, role, task, ids) => { const e = effective(task, ids); return e.length ? e.includes(user.id) : role === 'manager'; } };
+  return { effective, allows: (user, role, task, ids) => { if (owns(user, role, task.project_id)) return true; const e = effective(task, ids); return e.length ? e.includes(user.id) : role === 'manager'; } };
 }
 export function canControl(db, user, task) {
   return controlRule(db).allows(user, projectRole(db, user, task.project_id), task, controllersOf(db, task.id));
@@ -55,11 +61,13 @@ export function reviewStatus(db, projectId, ts) {
 
 // ---------- уведомления ----------
 /** kind: assigned — назначена, review — на проверку, started — принята в работу, done — завершена. */
-export function notify(db, kind, task, userIds, actorId, ts) {
-  const actor = db.get('SELECT display_name FROM users WHERE id=?', actorId)?.display_name || '';
+export const notify = (db, kind, task, userIds, actorId, ts) => notifyOn(db, kind, { task_id: task.id }, userIds, actorId, ts);
+/** Уведомление о задаче, теме обсуждения или обращении. Кроме видов выше: mention, topic_added, topic_closed, topic_due. */
+export function notifyOn(db, kind, target, userIds, actorId, ts) {
+  const actor = (actorId && db.get('SELECT display_name FROM users WHERE id=?', actorId)?.display_name) || '';
   for (const id of new Set(userIds)) {
     if (id === actorId || !db.get('SELECT 1 AS x FROM users WHERE id=? AND active=1', id)) continue;
-    db.run('INSERT INTO notifications (user_id,kind,task_id,actor_name,created_at) VALUES (?,?,?,?,?)', id, kind, task.id, actor, ts);
+    db.run('INSERT INTO notifications (user_id,kind,task_id,topic_id,feedback_id,actor_name,created_at) VALUES (?,?,?,?,?,?,?)', id, kind, target.task_id ?? null, target.topic_id ?? null, target.feedback_id ?? null, actor, ts);
   }
 }
 export function projectManagers(db, projectId) {
@@ -90,8 +98,10 @@ export function applyTemplate(db, templateId, projectId, { members = false } = {
   db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) SELECT p.department_id,m.user_id FROM project_members m JOIN projects p ON p.id=m.project_id WHERE p.id=?', projectId);
 }
 
+/** Проект, который сотрудник создал сам, не открывает ему список всех сотрудников. */
 export function isLeader(db, user) {
-  return canCreateProjects(db, user) || (user.role !== 'reader' && !!db.get('SELECT 1 AS x FROM project_roles WHERE user_id=? AND rank=3 UNION SELECT 1 FROM projects WHERE lead_id=?', user.id, user.id));
+  return isManagerial(db, user) || (user.role !== 'reader' && !!db.get(`SELECT 1 AS x FROM projects p LEFT JOIN project_roles r ON r.project_id=p.id AND r.user_id=?
+    WHERE (r.rank=3 OR p.lead_id=?) AND p.owner_id IS NOT ?`, user.id, user.id, user.id));
 }
 
 export function registerWorkflow({ add }, { db }) {

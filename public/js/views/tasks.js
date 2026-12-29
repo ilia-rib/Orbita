@@ -10,7 +10,7 @@
     if (filters.view === 'mine') list = list.filter(t => OB.isAssignee(t, me.id) && !OB.isDone(t));
     if (filters.view === 'overdue') list = list.filter(t => OB.isOverdue(t));
     if (filters.view === 'done') list = list.filter(t => OB.isDone(t));
-    if (filters.status) list = list.filter(t => t.status_id === Number(filters.status));
+    if (filters.status) list = list.filter(t => OB.statusKey(OB.status(t.status_id)) === filters.status);
     if (filters.assignee === 'none') list = list.filter(t => !OB.assigneeIds(t).length);
     else if (filters.assignee) list = list.filter(t => OB.isAssignee(t, filters.assignee));
     if (filters.priority) list = list.filter(t => t.priority === filters.priority);
@@ -46,7 +46,7 @@
     if (ctx.query && ctx.query.view && ['all', 'mine', 'overdue', 'done'].includes(ctx.query.view)) filters.view = ctx.query.view;
     const list = getFiltered();
     const visible = list.slice(0, filters.limit);
-    const statuses = filters.project ? OB.projectStatuses(filters.project) : OB.state.statuses;
+    const statuses = OB.mergeStatuses(filters.project ? OB.projectStatuses(filters.project) : OB.state.statuses);
     const tabs = [['all', 'Все задачи'], ['mine', 'Мои задачи'], ['overdue', 'Просроченные'], ['done', 'Выполненные']];
     const today = OB.today();
     root.innerHTML = `
@@ -58,7 +58,7 @@
         <div class="segmented">${tabs.map(([k, l]) => `<button class="${filters.view === k ? 'active' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
         <div class="search-box"><span class="icon">${OB.icon('search', 15)}</span><input class="input" data-filter="search" placeholder="Поиск по задачам…" value="${OB.esc(filters.search)}"></div>
         <select class="select" data-filter="project">${OB.projectOptions(filters.project, 'Все проекты')}</select>
-        <select class="select" data-filter="status">${OB.optionsHTML(statuses.map(s => ({ value: s.id, label: s.name })), filters.status, 'Все статусы')}</select>
+        <select class="select" data-filter="status">${OB.optionsHTML(statuses.map(s => ({ value: s.key, label: s.name })), filters.status, 'Все статусы')}</select>
         <select class="select" data-filter="assignee">${OB.userOptions(filters.assignee, 'Все исполнители')}<option value="none" ${filters.assignee === 'none' ? 'selected' : ''}>Без исполнителя</option></select>
         <select class="select" data-filter="priority">${OB.optionsHTML(Object.entries(OB.PRIORITIES).map(([v, m]) => ({ value: v, label: m.label })), filters.priority, 'Любой приоритет')}</select>
         <select class="select" data-filter="sort">${OB.optionsHTML([['due', 'Сначала по сроку'], ['priority', 'По приоритету'], ['updated', 'Недавно изменённые'], ['created', 'Новые'], ['key', 'По ключу']].map(([v, l]) => ({ value: v, label: l })), filters.sort)}</select>

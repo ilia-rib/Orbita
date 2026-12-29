@@ -41,6 +41,7 @@ Windows ── snapshot + result ──▶ Android (импорт ответа, �
 - В `data` помещаются только доступные пользователю проекты и задачи (для администратора — все), а также **только его личные** заметки и события. `users` не содержит `password_hash` и `password_salt`.
 - Задачи уже нормализованы: `tags` — массив, `custom` — объект, `auto_elapsed_minutes` рассчитан сервером.
 - С 1.3.0 добавлены `shared_notes` (чужие заметки, открытые пользователю), `attachments` (только описания файлов), `user_groups`, `group_members`, `project_groups`, `feedback`, `feedback_comments`. Номер формата не изменился: прежние версии эти разделы пропускают. Личные данные не передаются.
+- С 1.6.0 добавлены `topics` и `topic_posts` (с опросами, реакциями и описаниями изображений, без самих изображений), `notices` — уведомления новых видов, `owner_id` у проектов. В `notifications` остаются только прежние виды, чтобы их понимали старые телефоны. Табель не передаётся.
 - С 1.5.0 добавлены `notifications` (только для чтения), `control_ids` и `can_edit` у задач, `review` у статусов.
 - С 1.4.0 добавлены `task_links` (`kind`, `from_id`, `to_id`; только для чтения) и поля `first_name`, `last_name` в `users`.
 - Поля досок `filters` и `card_fields` — объекты/массивы, а не строки JSON.
@@ -110,6 +111,7 @@ Windows ── snapshot + result ──▶ Android (импорт ответа, �
 - `assignee_ids` — полный список исполнителей (с 1.3.0). Вместе с ним передаётся `assignee_id`; если есть оба, сервер читает `assignee_ids`. Пакет только с `assignee_id` меняет первого исполнителя.
 - `changes.projects`: `name`, `description`, `color`, `avatar`, `lead_id`, `start_date`, `end_date`, `archived`; только изменения существующих проектов.
 - `changes.feedback` (`kind`, `priority`, `title`, `body`) и `changes.feedback_comments` (`body`, а также `feedback_id` или `feedback_client_id`) — только новые записи.
+- `changes.topic_posts` (с 1.6.0): `client_id`, `topic_id`, `values.body` — только новые комментарии в открытых темах.
 - Поля заметок: `title`, `body`, `color`, `pinned`, `event_at`, `task_id`.
 - Поля событий: `title`, `description`, `location`, `start_at`, `end_at`, `all_day`, `color`.
 
