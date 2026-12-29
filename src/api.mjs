@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   VERSION, APP_NAME, nowISO, todayISO, parseJson, cleanString, boolInt, slugKey, HttpError,
-  requireString, optionalDate, optionalDateTime, optionalInt, optionalAvatar, idList, escapeLike,
+  requireString, optionalDate, optionalDateTime, optionalInt, optionalAvatar, idList, escapeLike, resolveNames,
 } from './util.mjs';
 import {
   hashPassword, verifyPassword, validatePassword, publicUser, createSession, revokeSession,
@@ -16,6 +16,7 @@ import {
   actorContext, recordHistory, archiveTasks, pruneAudit,
 } from './db.mjs';
 import { nullLogger } from './log.mjs';
+import { checkParent } from './links.mjs';
 
 const USER_ROLES = ['admin', 'manager', 'member', 'reader'];
 const PROJECT_ROLES = ['manager', 'member', 'reader'];
@@ -195,6 +196,15 @@ function saveAssignees(db, project, taskId, ids) {
     db.run("INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,'member')", project.id, id);
   });
 }
+/** Проверяет код проекта; exceptId — сам изменяемый проект. */
+function projectKey(db, value, exceptId = 0) {
+  const key = requireString(String(value ?? '').normalize('NFC'), 'Код проекта', { max: 40 }).toUpperCase();
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(key)) throw new HttpError(400, 'Код проекта не может содержать переносы строк и управляющие символы');
+  if ([...key].length > 12) throw new HttpError(400, 'Код проекта — не длиннее 12 символов');
+  // COLLATE NOCASE различает регистр кириллицы, поэтому сравниваем через lower_u.
+  if (db.get('SELECT id FROM projects WHERE lower_u(key)=? AND id<>?', key.toLowerCase(), exceptId)) throw new HttpError(409, 'Проект с таким кодом уже существует');
+  return key;
+}
 function checkLead(user) {
   if (user.role === 'reader') throw new HttpError(400, 'Пользователь с ролью «Читатель» не может руководить проектом');
   return user.id;
@@ -316,7 +326,7 @@ function checkRequiredCustom(db, projectId, custom, fields) {
 export function buildState(db, user, { fullHistory = false } = {}) {
   const version = db.dataVersion();
   const admin = isAdmin(user);
-  const allUsers = db.all(`SELECT id,username,display_name,middle_name,email,role,color,avatar,active,created_at,updated_at${admin ? ',personal_viewer' : ''} FROM users ORDER BY display_name COLLATE NOCASE`);
+  const allUsers = db.all(`SELECT id,username,display_name,first_name,last_name,middle_name,email,role,color,avatar,active,created_at,updated_at${admin ? ',personal_viewer' : ''} FROM users ORDER BY display_name COLLATE NOCASE`);
   const users = admin ? allUsers : allUsers.filter(u => u.active);
   const departments = admin
     ? db.all('SELECT * FROM departments ORDER BY name COLLATE NOCASE')
@@ -389,6 +399,8 @@ export function buildState(db, user, { fullHistory = false } = {}) {
     users, departments, department_members: departmentMembers,
     projects, project_members: projectMembers, statuses, fields, tasks, comments, history,
     boards, sprints, dashboards, reports, notes, events, attachments,
+    // Связь видна, только если доступны обе задачи.
+    task_links: db.all(`SELECT kind,from_id,to_id FROM task_links WHERE from_id ${ofTasks} AND to_id ${ofTasks}`, tids, tids),
     user_groups: db.all('SELECT * FROM user_groups ORDER BY name COLLATE NOCASE'),
     group_members: db.all('SELECT group_id,user_id FROM group_members'),
     project_groups: db.all('SELECT project_id,group_id,role FROM project_groups WHERE project_id IN (SELECT value FROM json_each(?))', pids),
@@ -501,16 +513,16 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     if (!isLocalAddress(clientIp(ctx.req)) && process.env.ORBITA_ALLOW_REMOTE_SETUP !== '1') {
       throw new HttpError(403, 'Первичная настройка доступна только на компьютере с сервером. Откройте на нём http://127.0.0.1:' + ctx.req.socket.localPort);
     }
-    const { username, display_name, password } = ctx.body;
+    const { username, password } = ctx.body;
     const uname = requireString(username || 'admin', 'Логин', { min: 3, max: 40 }).toLowerCase();
     if (!/^[a-z0-9._-]+$/.test(uname)) throw new HttpError(400, 'Логин может содержать только латинские буквы, цифры, точку, дефис и подчёркивание');
-    const displayName = requireString(display_name || 'Администратор', 'Имя', { min: 1, max: 80 });
+    const names = resolveNames(ctx.body, { display_name: 'Администратор' });
     validatePassword(password);
     const ts = nowISO();
     const { salt, hash } = hashPassword(password);
     const result = db.tx(() => {
-      const uid = db.run(`INSERT INTO users (username,display_name,email,role,color,password_hash,password_salt,active,created_at,updated_at)
-                        VALUES (?,?,?,?,?,?,?,?,?,?)`, uname, displayName, '', 'admin', '#6366f1', hash, salt, 1, ts, ts).id;
+      const uid = db.run(`INSERT INTO users (username,display_name,first_name,last_name,middle_name,email,role,color,password_hash,password_salt,active,created_at,updated_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, uname, names.display_name, names.first_name, names.last_name, names.middle_name, '', 'admin', '#6366f1', hash, salt, 1, ts, ts).id;
       const dept = db.run('INSERT INTO departments (name,description,color,created_at,updated_at) VALUES (?,?,?,?,?)',
         'Общий отдел', 'Рабочее пространство организации', '#6366f1', ts, ts).id;
       db.run('INSERT INTO department_members (department_id,user_id) VALUES (?,?)', dept, uid);
@@ -588,13 +600,13 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     if (db.get('SELECT id FROM users WHERE username=?', uname)) throw new HttpError(409, 'Пользователь с таким логином уже существует');
     const password = validatePassword(ctx.body.password);
     const role = USER_ROLES.includes(ctx.body.role) ? ctx.body.role : 'member';
-    const displayName = requireString(ctx.body.display_name, 'Имя', { min: 1, max: 80 });
+    const names = resolveNames(ctx.body);
     const email = cleanString(ctx.body.email, 120);
     const color = sanitizeColor(ctx.body.color, COLORS[Math.floor(Math.random() * COLORS.length)]);
     const ts = nowISO();
     const { salt, hash } = hashPassword(password);
-    const r = db.run(`INSERT INTO users (username,display_name,middle_name,avatar,personal_viewer,email,role,color,password_hash,password_salt,active,created_at,updated_at)
-                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, uname, displayName, cleanString(ctx.body.middle_name, 80), optionalAvatar(ctx.body.avatar), boolInt(ctx.body.personal_viewer), email, role, color, hash, salt, boolInt(ctx.body.active ?? true), ts, ts);
+    const r = db.run(`INSERT INTO users (username,display_name,first_name,last_name,middle_name,avatar,personal_viewer,email,role,color,password_hash,password_salt,active,created_at,updated_at)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, uname, names.display_name, names.first_name, names.last_name, names.middle_name, optionalAvatar(ctx.body.avatar), boolInt(ctx.body.personal_viewer), email, role, color, hash, salt, boolInt(ctx.body.active ?? true), ts, ts);
     audit(db, ctx.user.id, 'user_create', 'user', r.id, `Логин: ${uname}, роль: ${role}`);
     return { id: r.id };
   });
@@ -611,9 +623,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       if (db.get('SELECT id FROM users WHERE username=? AND id<>?', uname, target.id)) throw new HttpError(409, 'Логин уже занят');
       next.username = uname;
     }
-    if (b.display_name !== undefined) next.display_name = requireString(b.display_name, 'Имя', { min: 1, max: 80 });
+    Object.assign(next, resolveNames(b, target));
     if (b.email !== undefined) next.email = cleanString(b.email, 120);
-    if (b.middle_name !== undefined) next.middle_name = cleanString(b.middle_name, 80);
     if (b.avatar !== undefined) next.avatar = optionalAvatar(b.avatar);
     if (b.personal_viewer !== undefined) next.personal_viewer = boolInt(b.personal_viewer);
     if (b.color !== undefined) next.color = sanitizeColor(b.color, target.color);
@@ -626,8 +637,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     const removingAdmin = target.role === 'admin' && target.active && (next.role !== 'admin' || !next.active);
     if (removingAdmin && activeAdmins.filter(id => id !== target.id).length === 0) throw new HttpError(409, 'Нельзя лишить прав последнего активного администратора');
     if (target.id === ctx.user.id && !next.active) throw new HttpError(409, 'Нельзя отключить собственную учётную запись');
-    db.run('UPDATE users SET username=?,display_name=?,middle_name=?,avatar=?,personal_viewer=?,email=?,role=?,color=?,active=?,updated_at=? WHERE id=?',
-      next.username, next.display_name, next.middle_name, next.avatar, next.personal_viewer, next.email, next.role, next.color, next.active, ts, target.id);
+    db.run('UPDATE users SET username=?,display_name=?,first_name=?,last_name=?,middle_name=?,avatar=?,personal_viewer=?,email=?,role=?,color=?,active=?,updated_at=? WHERE id=?',
+      next.username, next.display_name, next.first_name, next.last_name, next.middle_name, next.avatar, next.personal_viewer, next.email, next.role, next.color, next.active, ts, target.id);
     if (b.password) {
       const pwd = validatePassword(b.password);
       const { salt, hash } = hashPassword(pwd);
@@ -834,11 +845,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     if (!isAdmin(ctx.user) && !db.get('SELECT 1 FROM department_members WHERE department_id=? AND user_id=?', dept.id, ctx.user.id)) {
       throw new HttpError(403, 'Вы не состоите в выбранном отделе');
     }
-    const key = requireString(String(ctx.body.key ?? '').normalize('NFC'), 'Код проекта', { max: 40 }).toUpperCase();
-    if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(key)) throw new HttpError(400, 'Код проекта не может содержать переносы строк и управляющие символы');
-    if ([...key].length > 12) throw new HttpError(400, 'Код проекта — не длиннее 12 символов');
-    // COLLATE NOCASE различает регистр кириллицы, поэтому сравниваем через lower_u.
-    if (db.get('SELECT id FROM projects WHERE lower_u(key)=?', key.toLowerCase())) throw new HttpError(409, 'Проект с таким кодом уже существует');
+    const key = projectKey(db, ctx.body.key);
     const name = requireString(ctx.body.name, 'Название проекта', { max: 160 });
     const ts = nowISO();
     let leadId = ctx.user.id;
@@ -872,23 +879,33 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       deptId = dept.id;
     }
     const name = b.name !== undefined ? requireString(b.name, 'Название проекта', { max: 160 }) : p.name;
+    const key = b.key !== undefined && b.key !== p.key ? projectKey(db, b.key, p.id) : p.key;
+    if (key !== p.key && !isAdmin(ctx.user)) throw new HttpError(403, 'Менять код проекта может только администратор');
     let leadId = p.lead_id;
     if (b.lead_id !== undefined) leadId = !b.lead_id ? null : Number(b.lead_id) === p.lead_id ? p.lead_id : checkLead(getUserRow(db, b.lead_id));
-    db.run(`UPDATE projects SET department_id=?,name=?,description=?,color=?,avatar=?,lead_id=?,start_date=?,end_date=?,archived=?,updated_at=? WHERE id=?`,
-      deptId, name,
-      b.description !== undefined ? cleanString(b.description, 3000) : p.description,
-      b.color !== undefined ? sanitizeColor(b.color, p.color) : p.color,
-      b.avatar !== undefined ? optionalAvatar(b.avatar) : p.avatar,
-      leadId,
-      b.start_date !== undefined ? optionalDate(b.start_date, 'Дата начала') : p.start_date,
-      b.end_date !== undefined ? optionalDate(b.end_date, 'Дата окончания') : p.end_date,
-      b.archived !== undefined ? boolInt(b.archived) : p.archived, ts, p.id);
-    if (leadId) {
-      db.run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', p.id, leadId, 'manager');
-      db.run('UPDATE project_members SET role=? WHERE project_id=? AND user_id=?', 'manager', p.id, leadId);
-      db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', deptId, leadId);
-    }
-    audit(db, ctx.user.id, 'project_update', 'project', p.id, name);
+    db.tx(() => {
+      db.run(`UPDATE projects SET department_id=?,name=?,description=?,color=?,avatar=?,lead_id=?,start_date=?,end_date=?,archived=?,updated_at=? WHERE id=?`,
+        deptId, name,
+        b.description !== undefined ? cleanString(b.description, 3000) : p.description,
+        b.color !== undefined ? sanitizeColor(b.color, p.color) : p.color,
+        b.avatar !== undefined ? optionalAvatar(b.avatar) : p.avatar,
+        leadId,
+        b.start_date !== undefined ? optionalDate(b.start_date, 'Дата начала') : p.start_date,
+        b.end_date !== undefined ? optionalDate(b.end_date, 'Дата окончания') : p.end_date,
+        b.archived !== undefined ? boolInt(b.archived) : p.archived, ts, p.id);
+      if (leadId) {
+        db.run('INSERT OR IGNORE INTO project_members (project_id,user_id,role) VALUES (?,?,?)', p.id, leadId, 'manager');
+        db.run('UPDATE project_members SET role=? WHERE project_id=? AND user_id=?', 'manager', p.id, leadId);
+        db.run('INSERT OR IGNORE INTO department_members (department_id,user_id) VALUES (?,?)', deptId, leadId);
+      }
+      if (key !== p.key) {
+        // Код входит в ключи задач. Номера остаются прежними, updated_at задач не меняем: их содержание то же.
+        db.run('UPDATE projects SET key=? WHERE id=?', key, p.id);
+        db.run("UPDATE tasks SET key=? || '-' || number WHERE project_id=?", key, p.id);
+        audit(db, ctx.user.id, 'project_key', 'project', p.id, `${p.key} → ${key}`);
+      }
+      audit(db, ctx.user.id, 'project_update', 'project', p.id, name);
+    });
     return { ok: true };
   });
 
@@ -1215,12 +1232,8 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       if (b.parent_id == null || b.parent_id === '') setChange('parent_id', null);
       else {
         const parentId = parseId(b.parent_id);
-        if (parentId === task.id) throw new HttpError(400, 'Задача не может быть родителем самой себя');
-        const parent = db.get('SELECT id FROM tasks WHERE id=? AND project_id=?', parentId, task.project_id);
-        if (!parent) throw new HttpError(400, 'Родительская задача не найдена в проекте');
-        const loop = db.get(`WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT t.parent_id FROM tasks t JOIN up ON t.id=up.id WHERE t.parent_id IS NOT NULL)
-                             SELECT 1 AS x FROM up WHERE id=?`, parentId, task.id);
-        if (loop) throw new HttpError(400, 'Нельзя выбрать родителем собственную подзадачу');
+        requireTaskAccess(db, ctx.user, getTask(db, parentId), { write: true });
+        checkParent(db, task.id, parentId);
         setChange('parent_id', parentId);
       }
     }

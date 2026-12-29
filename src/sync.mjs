@@ -58,6 +58,8 @@ export function serverPackage(db, user, deviceId = 'android') {
       project_groups: state.project_groups,
       feedback: state.feedback,
       feedback_comments: state.feedback_comments,
+      // Появилось в 1.4.0.
+      task_links: state.task_links,
     },
   };
   // Какие записи этого устройства уже есть на сервере: телефон узнаёт их даже по обычному снимку.

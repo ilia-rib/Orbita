@@ -415,12 +415,26 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 .swimlane-cols { display: flex; gap: 13px; align-items: flex-start; }
 
 /* Gantt */
+.gantt-shell { --gantt-label: 270px; }
+.gantt-projects { min-width: 230px; max-width: 420px; position: relative; }
+.gantt-projects .picker-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; min-width: 260px; background: #fff; border: 1px solid var(--line-2); border-radius: 0 0 10px 10px; box-shadow: var(--shadow-lg); max-height: 320px; }
+.gantt-projects .picker summary { max-height: 38px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gantt-group, .gantt-group .gantt-label { min-height: 32px; background: #f3f5fb; cursor: default; }
+.gantt-group .gantt-label { border-right: 0; } .gantt-group .nm { font-weight: 700; }
+.gantt-row.gantt-group:hover .gantt-label { background: #f3f5fb; }
+.gantt-arrows { position: absolute; top: 0; left: var(--gantt-label); z-index: 3; pointer-events: none; overflow: visible; }
+.gantt-arrows path { fill: none; stroke: #64748b; stroke-width: 1.5; } .gantt-arrows path.late { stroke: #dc2626; }
+.link-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.link-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px 4px; border: 0; background: none; font: inherit; font-size: 12.5px; text-align: left; color: var(--ink); cursor: pointer; border-radius: 7px; }
+.link-open:hover { background: var(--surface-3); }
+.link-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .link-title.done { text-decoration: line-through; color: var(--muted); }
+.link-add { display: flex; gap: 8px; margin-bottom: 8px; } .link-add .select { flex: 0 0 180px; width: 180px; } .link-add .input { flex: 1; min-width: 0; }
 .gantt-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .gantt-shell { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm); }
 .gantt-scroll { overflow: auto; max-height: calc(100vh - 250px); position: relative; }
 .gantt-inner { position: relative; min-width: max-content; }
 .gantt-head { display: flex; position: sticky; top: 0; z-index: 6; background: #f8faff; border-bottom: 1px solid var(--line); min-height: 46px; }
-.gantt-label-head { position: sticky; left: 0; z-index: 8; background: #f8faff; border-right: 1px solid var(--line); flex: 0 0 270px; width: 270px; padding: 12px 15px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.gantt-label-head { position: sticky; left: 0; z-index: 8; background: #f8faff; border-right: 1px solid var(--line); flex: 0 0 var(--gantt-label); width: var(--gantt-label); padding: 12px 15px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .gantt-months { display: flex; height: 23px; border-bottom: 1px solid var(--line); }
 .gantt-month { border-right: 1px solid var(--line); font-size: 10.5px; font-weight: 650; color: var(--ink-2); padding: 4px 8px; white-space: nowrap; overflow: hidden; background: #f8faff; }
 .gantt-days { display: flex; height: 22px; }
@@ -429,14 +443,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 .gantt-day.today { color: var(--primary); font-weight: 750; background: #eeefff; }
 .gantt-row { display: flex; border-bottom: 1px solid #eef1f6; min-height: 42px; }
 .gantt-row:hover .gantt-label { background: #fafbff; }
-.gantt-label { position: sticky; left: 0; z-index: 4; background: #fff; border-right: 1px solid var(--line); flex: 0 0 270px; width: 270px; display: flex; align-items: center; gap: 8px; padding: 7px 12px; overflow: hidden; cursor: pointer; }
+.gantt-label { position: sticky; left: 0; z-index: 4; background: #fff; border-right: 1px solid var(--line); flex: 0 0 var(--gantt-label); width: var(--gantt-label); display: flex; align-items: center; gap: 8px; padding: 7px 12px; overflow: hidden; cursor: pointer; }
 .gantt-label .key { font-size: 10px; font-weight: 650; color: var(--primary); flex: 0 0 auto; }
 .gantt-label .nm { font-size: 11.5px; font-weight: 540; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gantt-label .av { margin-left: auto; flex: 0 0 auto; }
 .gantt-timeline { position: relative; flex: 0 0 auto; }
-.gantt-row-bg { position: absolute; inset: 0; display: flex; pointer-events: none; }
-.gantt-day-bg { flex: 0 0 auto; border-right: 1px solid #f0f3f8; }
-.gantt-day-bg.weekend { background: #fafbfe; }
 .gantt-today-line { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #ef4444; opacity: .6; z-index: 3; pointer-events: none; }
 .gantt-bar { position: absolute; top: 9px; height: 23px; border-radius: 7px; background: linear-gradient(90deg, #6262dd, #7773ea); color: #fff; font-size: 10px; font-weight: 600; display: flex; align-items: center; padding: 0 8px; overflow: hidden; white-space: nowrap; cursor: grab; z-index: 2; box-shadow: 0 2px 6px rgba(91,91,214,.25); user-select: none; touch-action: none; min-width: 14px; }
 .gantt-bar:hover { filter: brightness(1.05); }
@@ -779,7 +790,9 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   .toast { max-width: none; }
   .form-grid .span-3 { grid-column: auto; }
   .task-title-cell { min-width: 200px; }
-  .gantt-label-head, .gantt-label { flex-basis: 200px; width: 200px; }
+  .gantt-shell { --gantt-label: 200px; }
+  .gantt-projects { max-width: none; width: 100%; }
+  .link-add { flex-wrap: wrap; } .link-add .select, .link-add .input { flex: 1 1 100%; width: 100%; }
   .gantt-label-head { padding: 12px 10px; }
   .gantt-label { padding: 7px 9px; }
 }
@@ -950,7 +963,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.3.0';
+  OB.VERSION = '1.4.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -1100,6 +1113,18 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   OB.assignees = (t) => OB.assigneeIds(t).map(OB.user).filter(Boolean);
   OB.isAssignee = (t, uid) => OB.assigneeIds(t).includes(Number(uid));
   OB.assigneeNames = (t) => OB.assignees(t).map(u => u.display_name).join(', ');
+  OB.LINK_TYPES = [{ value: 'relates', label: 'Связана с' }, { value: 'depends_on', label: 'Зависит от' }, { value: 'required_for', label: 'Обязательна для' }, { value: 'parent_of', label: 'Родитель для' }, { value: 'subtask_of', label: 'Подзадача для' }];
+  /** Связи задачи с её точки зрения: [{ type, task }]. Недоступные и удалённые задачи пропускаются. */
+  OB.taskLinks = function (t) {
+    const out = [], put = (type, id) => { const task = OB.task(id); if (task) out.push({ type, task }); };
+    for (const l of OB.state.task_links || []) {
+      if (l.from_id === t.id) put(l.kind === 'relates' ? 'relates' : 'depends_on', l.to_id);
+      else if (l.to_id === t.id) put(l.kind === 'relates' ? 'relates' : 'required_for', l.from_id);
+    }
+    for (const x of OB.state.tasks) if (x.parent_id === t.id) put('parent_of', x.id);
+    if (t.parent_id) put('subtask_of', t.parent_id);
+    return out;
+  };
   /** Значки исполнителей; при withName единственный исполнитель подписан именем. */
   OB.assigneesHTML = function (t, { withName = false, max = 3 } = {}) {
     const list = OB.assignees(t); if (!list.length) return '';
@@ -1338,6 +1363,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (field === 'tags') return 'Теги';
     if (field === 'position') return 'Позиция на доске';
     if (field === 'parent_id') return 'Родительская задача';
+    if (field === 'link') return 'Связь';
     if (field === 'archived') return 'Архив';
     if (field === 'created') return 'Создание';
     if (field === 'comment') return 'Комментарий';
@@ -1355,6 +1381,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     if (field === 'priority') return (OB.PRIORITIES[val] || {}).label || val;
     if (field === 'assignee_ids') { try { return JSON.parse(val).map(id => { const u = OB.user(id); return u ? u.display_name : id; }).join(', ') || '—'; } catch { return val; } }
     if (field === 'visibility') return val === 'restricted' ? 'только выбранные' : 'все участники проекта';
+    if (field === 'parent_id') { const t = OB.task(val); return t ? t.key : `#${val}`; }
+    if (field === 'link') { let l; try { l = JSON.parse(val); } catch { return val; } const t = OB.task(l.task_id), type = OB.LINK_TYPES.find(x => x.value === l.type); return `${type ? type.label.toLowerCase() : l.type} ${t ? `${t.key} · ${t.title}` : '(задача удалена или недоступна)'}`; }
     if (field === 'assignee_id') { const u = OB.user(val); return u ? u.display_name : val; }
     if (['start_date', 'due_date', 'planned_date', 'actual_date'].includes(field)) return OB.fmtDate(val, { year: true });
     if (field === 'estimate_minutes' || field === 'spent_minutes') return OB.fmtMinutes(val);
@@ -1452,6 +1480,22 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const readers = new Set(OB.projectMembers(pid).filter(m => m.role === 'reader').map(m => m.user_id));
     return OB.userItems(OB.state.users.filter(u => selected.includes(u.id) || (u.active && u.role !== 'reader' && !readers.has(u.id))));
   };
+
+  // ---------- ФИО ----------
+  /** Поля имени. Отображаемое имя следует за именем и фамилией, пока его не изменили вручную. */
+  OB.nameFieldsHTML = function (u, { display = true } = {}) {
+    const f = (key, label, hint, max = 80) => `<div class="field"><label>${label}</label><input class="input" data-name="${key}" value="${OB.esc((u && u[key]) || '')}" placeholder="${hint}" maxlength="${max}" autocomplete="off"></div>`;
+    return f('last_name', 'Фамилия', 'Иванов') + f('first_name', 'Имя', 'Иван') + f('middle_name', 'Отчество', 'Иванович')
+      + (display ? f('display_name', 'Отображаемое имя', 'Имя и фамилия', 170) : '');
+  };
+  OB.bindNames = function (root) {
+    const get = (k) => root.querySelector(`[data-name="${k}"]`), display = get('display_name'); if (!display) return;
+    const auto = () => [get('first_name').value.trim(), get('last_name').value.trim()].filter(Boolean).join(' ');
+    let last = auto();
+    for (const k of ['first_name', 'last_name']) get(k).addEventListener('input', () => { if (!display.value.trim() || display.value.trim() === last) display.value = auto(); last = auto(); });
+    display.addEventListener('blur', () => { if (!display.value.trim()) display.value = auto(); });
+  };
+  OB.readNames = (root) => Object.fromEntries(Array.from(root.querySelectorAll('[data-name]')).map(i => [i.dataset.name, i.value.trim()]));
 
   // ---------- палитра и значок ----------
   OB.paletteHTML = function (name, value) {
@@ -1552,7 +1596,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const passport = [d.passport_series, d.passport_number].filter(Boolean).join(' ');
     const children = (d.children || []).map((c, i) => [`${i + 1}. ${c.name}`, withAge(c.birth_date) || 'дата рождения не указана']);
     return [
-      ['Основное', [['Имя', user.display_name], ['Отчество', user.middle_name], ['Дата рождения', withAge(d.birth_date)], ['Место рождения', d.birth_place]]],
+      ['Основное', [...(user.first_name || user.last_name ? [] : [['Отображаемое имя', user.display_name]]), ['Фамилия', user.last_name], ['Имя', user.first_name], ['Отчество', user.middle_name], ['Дата рождения', withAge(d.birth_date)], ['Место рождения', d.birth_place]]],
       ['Паспорт', [['Серия и номер', passport], ['Дата выдачи', date(d.passport_issued_at)], ['Кем выдан', d.passport_issued_by], ['Адрес регистрации', d.registration_address]]],
       ['Форма допуска', [['Номер', d.clearance_number], ['Дата', date(d.clearance_date)]]],
       ['Семья', [['Семейное положение', { married: 'женат (замужем)', single: 'не женат (не замужем)' }[d.marital_status] || ''], ...(children.length ? children : [['Дети', 'нет сведений']])]],
@@ -1563,7 +1607,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   };
 
   OB.openPersonal = async function (ownerId) {
-    const user = OB.user(ownerId); if (!user) return;
+    let user = OB.user(ownerId); if (!user) return;
     let res; try { res = await OB.api('GET', `/api/users/${ownerId}/personal`); } catch (e) { OB.error(e); return; }
     let editing = false;
     const input = (key, label, type = 'text', extra = '') => `<div class="field ${extra}"><label>${label}</label><input class="input" type="${type}" data-pd="${key}" value="${OB.esc(res.data[key] || '')}" autocomplete="off"></div>`;
@@ -1572,6 +1616,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       ${res.viewer_ids ? `<div class="divider"></div><div class="field"><label>Кому ещё разрешено видеть эти данные</label>${OB.pickerHTML('personal-viewers', OB.userItems(OB.activeUsers().filter(u => u.id !== ownerId && u.role !== 'admin')), res.viewer_ids, { empty: 'Никому, кроме владельца и администраторов' })}</div><button class="btn btn-sm mt-8" data-pd-access>Сохранить доступ</button>` : ''}
       <div class="modal-foot modal-foot-inline"><button class="btn left" data-pd-copy>${OB.icon('copy', 15)} Скопировать</button><button class="btn" data-pd-file>${OB.icon('download', 15)} Сохранить в файл</button>${res.can_edit ? `<button class="btn btn-primary" data-pd-edit>${OB.icon('edit', 15)} Изменить</button>` : ''}</div>`;
     const editHTML = () => `<div class="form-grid">
+      ${OB.nameFieldsHTML(user, { display: false })}<div class="field"></div>
       ${input('birth_date', 'Дата рождения', 'date')}${input('birth_place', 'Место рождения')}
       ${input('passport_series', 'Серия паспорта')}${input('passport_number', 'Номер паспорта')}
       ${input('passport_issued_at', 'Когда выдан', 'date')}${input('passport_issued_by', 'Кем выдан')}
@@ -1581,7 +1626,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       <div class="field span-2"><label>Дети</label><div data-children>${(res.data.children || []).map(childRow).join('')}</div><button type="button" class="btn btn-sm" data-child-add style="align-self:flex-start">${OB.icon('plus', 14)} Добавить ребёнка</button></div></div>
       <div class="modal-foot modal-foot-inline"><button class="btn" data-pd-cancel>Отмена</button><button class="btn btn-primary" data-pd-save>${OB.icon('save', 15)} Сохранить</button></div>`;
     OB.openModal({
-      title: 'Личные данные', sub: [user.display_name, user.middle_name].filter(Boolean).join(' · '), size: 'lg', body: '<div data-pd-body></div>',
+      title: 'Личные данные', sub: user.display_name, size: 'lg', body: '<div data-pd-body></div>',
       onMount(el) {
         const body = el.querySelector('[data-pd-body]');
         const on = (sel, fn) => { const b = body.querySelector(sel); if (b) b.onclick = fn; };
@@ -1597,7 +1642,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
           on('[data-pd-save]', async () => {
             const data = {}; body.querySelectorAll('[data-pd]').forEach(i => { data[i.dataset.pd] = i.value.trim() || null; });
             data.children = Array.from(body.querySelectorAll('[data-child]')).map(r => ({ name: r.querySelector('[data-child-name]').value.trim(), birth_date: r.querySelector('[data-child-date]').value || null }));
-            try { await OB.api('PUT', `/api/users/${ownerId}/personal`, data); await reload(); OB.success('Личные данные сохранены'); } catch (e) { OB.error(e); }
+            Object.assign(data, OB.readNames(body));
+            try { await OB.api('PUT', `/api/users/${ownerId}/personal`, data); await OB.refresh(); user = OB.user(ownerId); await reload(); OB.success('Личные данные сохранены'); } catch (e) { OB.error(e); }
           });
           bindChildren();
         }
@@ -1608,6 +1654,135 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         editing = !res.updated_at && ownerId === OB.me().id; draw();
       },
     });
+  };
+})();
+
+</script>
+  <script>
+/* /js/links.js */
+// Вкладка «Связи» в карточке задачи.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const canLink = (task) => OB.mode !== 'offline' && OB.canEdit(task.project_id);
+
+  OB.linksHTML = function (task) {
+    const links = OB.taskLinks(task), edit = canLink(task);
+    const row = ({ type, task: t }) => { const p = OB.project(t.project_id); return `<div class="link-row"><button type="button" class="link-open" data-link-open="${t.id}"><span class="task-key">${OB.esc(t.key)}</span><span class="link-title ${OB.isDone(t) ? 'done' : ''}">${OB.esc(t.title)}</span>${t.project_id !== task.project_id && p ? `<span class="muted small nowrap">${OB.esc(p.name)}</span>` : ''}</button>${OB.statusChip(OB.status(t.status_id))}${edit && OB.canEdit(t.project_id) ? `<button type="button" class="icon-btn" data-link-del="${t.id}" data-link-type="${type}" title="Удалить связь" aria-label="Удалить связь">${OB.icon('x', 15)}</button>` : ''}</div>`; };
+    return `<div class="drawer-body" data-no-dirty>
+      ${OB.LINK_TYPES.map(({ value, label }) => { const list = links.filter(l => l.type === value); return list.length ? `<div class="detail-section"><h4>${label}</h4>${list.map(row).join('')}</div>` : ''; }).join('') || '<div class="muted small" style="padding:4px 0 14px">У задачи пока нет связей.</div>'}
+      ${edit ? `<div class="detail-section"><h4>Добавить связь</h4><div class="link-add"><select class="select" data-link-kind aria-label="Вид связи">${OB.optionsHTML(OB.LINK_TYPES, 'relates')}</select><input class="input" data-link-search placeholder="Код или название задачи" aria-label="Найти задачу" autocomplete="off"></div><div class="link-results" data-link-results></div></div>`
+    : OB.mode === 'offline' ? '<div class="muted small">Добавлять и удалять связи можно на компьютере.</div>' : ''}</div>`;
+  };
+
+  OB.bindLinks = function (root, task, { onOpen, onChange }) {
+    root.querySelectorAll('[data-link-open]').forEach(b => b.onclick = () => onOpen(Number(b.dataset.linkOpen)));
+    const send = async (path, type, id, text) => { try { await OB.api('POST', `/api/tasks/${task.id}/links${path}`, { type, task_id: id }); await OB.refresh(); onChange(); OB.success(text); } catch (e) { OB.error(e); } };
+    root.querySelectorAll('[data-link-del]').forEach(b => b.onclick = () => send('/remove', b.dataset.linkType, Number(b.dataset.linkDel), 'Связь удалена'));
+    const search = root.querySelector('[data-link-search]'), box = root.querySelector('[data-link-results]'), kind = root.querySelector('[data-link-kind]'); if (!search) return;
+    const draw = () => {
+      const q = search.value.trim().toLowerCase(), linked = new Set(OB.taskLinks(task).filter(l => l.type === kind.value).map(l => l.task.id));
+      const found = OB.state.tasks.filter(t => t.id !== task.id && !t.archived && !linked.has(t.id) && OB.canEdit(t.project_id) && `${t.key} ${t.title}`.toLowerCase().includes(q));
+      // Сначала задачи того же проекта, затем недавно изменённые.
+      found.sort((a, b) => (b.project_id === task.project_id) - (a.project_id === task.project_id) || String(b.updated_at).localeCompare(String(a.updated_at)));
+      box.innerHTML = found.slice(0, 8).map(t => `<button type="button" class="link-open" data-link-add="${t.id}">${OB.icon('plus', 13)}<span class="task-key">${OB.esc(t.key)}</span><span class="link-title">${OB.esc(t.title)}</span></button>`).join('') + (found.length > 8 ? `<div class="muted small">Ещё ${found.length - 8} — уточните поиск</div>` : '') || '<div class="muted small">Подходящих задач нет.</div>';
+      box.querySelectorAll('[data-link-add]').forEach(b => b.onclick = () => send('', kind.value, Number(b.dataset.linkAdd), 'Связь добавлена'));
+    };
+    search.oninput = draw; kind.onchange = draw; draw();
+  };
+})();
+
+</script>
+  <script>
+/* /js/xlsx.js */
+// Запись файлов Excel (.xlsx) без сторонних библиотек: архив ZIP без сжатия с разметкой SpreadsheetML.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const enc = new TextEncoder();
+  const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  // Управляющие символы в XML недопустимы: из-за одного такого символа Excel не откроет файл.
+  const xml = (v) => String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/g, '$1').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  let table = null;
+  function crc32(bytes) {
+    if (!table) table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+    let c = 0xffffffff; for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function zip(files) {
+    const parts = [], central = []; let offset = 0;
+    const record = (size, fields) => { const b = new DataView(new ArrayBuffer(size)); let p = 0; for (const [n, v] of fields) { if (n === 2) b.setUint16(p, v, true); else b.setUint32(p, v, true); p += n; } return new Uint8Array(b.buffer); };
+    for (const [name, text] of files) {
+      const n = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+      // Дата в архиве — 1 января 1980 года: раньше формат не позволяет, а на содержимое она не влияет.
+      const common = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 33], [4, crc], [4, data.length], [4, data.length], [2, n.length], [2, 0]];
+      parts.push(record(30, [[4, 0x04034b50], ...common]), n, data);
+      central.push(record(46, [[4, 0x02014b50], [2, 20], ...common, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]]), n);
+      offset += 30 + n.length + data.length;
+    }
+    const size = central.reduce((s, x) => s + x.length, 0);
+    return new Blob([...parts, ...central, record(22, [[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, size], [4, offset], [2, 0]])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+
+  /** 0 → A, 26 → AA. */
+  const column = OB.xlsxColumn = (i) => { let s = ''; for (i += 1; i; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
+  const serial = (d) => { const [y, m, day] = d.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, day) / 86400000) + 25569; };
+  const rgb = (c) => 'FF' + c.replace('#', '').toUpperCase();
+
+  /** Собирает таблицу стилей из описаний { bold, size, color, fill, border, align, indent, wrap }. */
+  function styleBook() {
+    const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+    const borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'], seen = new Map();
+    const put = (list, x) => { const i = list.indexOf(x); return i >= 0 ? i : list.push(x) - 1; };
+    return {
+      id(s, isDate) {
+        if (!s && !isDate) return 0;
+        const key = JSON.stringify([s, isDate]); if (seen.has(key)) return seen.get(key);
+        const { bold, size = 10, color, fill, border, align, indent, wrap } = s || {};
+        const font = put(fonts, `<font>${bold ? '<b/>' : ''}<sz val="${size}"/>${color ? `<color rgb="${rgb(color)}"/>` : ''}<name val="Calibri"/></font>`);
+        const f = fill ? put(fills, `<fill><patternFill patternType="solid"><fgColor rgb="${rgb(fill)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+        const side = (n) => `<${n} style="thin"><color rgb="${border ? rgb(border) : ''}"/></${n}>`;
+        const b = border ? put(borders, `<border>${side('left')}${side('right')}${side('top')}${side('bottom')}<diagonal/></border>`) : 0;
+        const id = xfs.push(`<xf numFmtId="${isDate ? 14 : 0}" fontId="${font}" fillId="${f}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${align || indent ? ` horizontal="${align || 'left'}"` : ''}${indent ? ` indent="${indent}"` : ''}${wrap ? ' wrapText="1"' : ''}/></xf>`) - 1;
+        seen.set(key, id); return id;
+      },
+      xml: () => `${HEAD}<styleSheet ${MAIN}><fonts count="${fonts.length}">${fonts.join('')}</fonts><fills count="${fills.length}">${fills.join('')}</fills><borders count="${borders.length}">${borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Обычный" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    };
+  }
+
+  function sheetXml(sheet, styles) {
+    const rows = sheet.rows.map((cells, r) => `<row r="${r + 1}">${cells.map((c, i) => {
+      if (!c) return '';
+      const ref = column(i) + (r + 1), s = styles.id(c.s, !!c.date);
+      if (c.date) return `<c r="${ref}" s="${s}"><v>${serial(c.date)}</v></c>`;
+      if (typeof c.v === 'number') return `<c r="${ref}" s="${s}"><v>${c.v}</v></c>`;
+      if (c.v === undefined || c.v === null || c.v === '') return `<c r="${ref}" s="${s}"/>`;
+      return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xml(c.v)}</t></is></c>`;
+    }).join('')}</row>`).join('');
+    const { row = 0, col = 0 } = sheet.freeze || {}, pane = row && col ? 'bottomRight' : row ? 'bottomLeft' : 'topRight';
+    return `${HEAD}<worksheet ${MAIN}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0">${row || col ? `<pane${col ? ` xSplit="${col}"` : ''}${row ? ` ySplit="${row}"` : ''} topLeftCell="${column(col)}${row + 1}" activePane="${pane}" state="frozen"/><selection pane="${pane}"/>` : ''}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18" customHeight="1"/>
+<cols>${sheet.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData>${sheet.filter ? `<autoFilter ref="${sheet.filter}"/>` : ''}${sheet.merges && sheet.merges.length ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : ''}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  }
+
+  /**
+   * sheets: [{ name, cols: [ширина], rows: [[ячейка]], merges, freeze: { row, col }, filter }].
+   * Ячейка: null, { v: текст или число, s: стиль } или { date: 'ГГГГ-ММ-ДД', s }. Текст никогда не становится формулой.
+   */
+  OB.makeXlsx = function (sheets) {
+    const styles = styleBook(), n = sheets.map((_, i) => i + 1), type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+    const bodies = sheets.map(s => sheetXml(s, styles));
+    const names = sheets.map(s => xml(s.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31).trim()));
+    const filters = sheets.map((s, i) => (s.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${names[i].replace(/'/g, "''")}'!${s.filter.replace(/([A-Z]+)(\d+)/g, '$$1$$2')}</definedName>` : '')).join('');
+    return zip([
+      ['[Content_Types].xml', `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${type}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${type}styles+xml"/>${n.map(i => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${type}worksheet+xml"/>`).join('')}</Types>`],
+      ['_rels/.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `${HEAD}<workbook ${MAIN} xmlns:r="${REL}"><sheets>${n.map(i => `<sheet name="${names[i - 1]}" sheetId="${i}" r:id="rId${i}"/>`).join('')}</sheets>${filters ? `<definedNames>${filters}</definedNames>` : ''}</workbook>`],
+      ['xl/_rels/workbook.xml.rels', `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${n.map(i => `<Relationship Id="rId${i}" Type="${REL}/worksheet" Target="worksheets/sheet${i}.xml"/>`).join('')}<Relationship Id="rId${n.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`],
+      ['xl/styles.xml', styles.xml()],
+      ...bodies.map((b, i) => [`xl/worksheets/sheet${i + 1}.xml`, b]),
+    ]);
   };
 })();
 
@@ -1848,6 +2023,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div>` : ''}</div></div>`;
       } else if (tab === 'files') {
         body = `<div class="drawer-body"><div class="section-title mb-8">Файлы задачи</div>${OB.filesHTML({ task_id: task.id, project_id: task.project_id })}</div>`;
+      } else if (tab === 'links') {
+        body = OB.linksHTML(task);
       } else if (tab === 'access') {
         const members = OB.projectMembers(task.project_id).map(m => m.user);
         body = `<div class="drawer-body" data-no-dirty><div class="section-title mb-8">Кто видит задачу</div><div class="stack gap-8 mb-16">
@@ -1860,6 +2037,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
           const u = OB.user(h.user_id); const label = OB.labelsForHistory(h.field, task, task.project_id);
           let text;
           if (h.field === 'comment_deleted') text = 'удалил(а) комментарий';
+          else if (h.field === 'link') text = `${h.new_value ? 'добавил(а)' : 'удалил(а)'} связь: <b>${esc(OB.formatHistoryValue('link', h.new_value || h.old_value))}</b>`;
           else if (h.field === 'attachment') text = `добавил(а) файл «${esc(h.new_value || '')}»`;
           else if (h.field === 'attachment_deleted') text = `удалил(а) файл «${esc(h.old_value || '')}»`;
           else if (h.field === 'created') text = `создал(а) задачу ${esc(h.new_value || '')}`;
@@ -1879,7 +2057,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         </div>
         <button class="icon-btn" data-role="close-drawer" aria-label="Закрыть">${OB.icon('x', 20)}</button>
       </div>
-      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
+      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('links', 'Связи', 'link', OB.taskLinks(task).length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
       ${body}
       <div class="drawer-foot">
         <div class="left row">${canDelete ? `<button class="btn btn-sm btn-danger-soft" data-role="delete-task">${OB.icon('trash', 14)} Удалить</button>` : ''}<span class="muted small" data-role="saved-hint">Изменено ${OB.timeAgo(task.updated_at)}</span></div>
@@ -1911,6 +2089,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
       el.querySelector('[data-open-project-settings]')?.addEventListener('click', () => { OB.rerender && OB.rerender(); dirty = false; ref.close(); location.hash = '#/projects?settings=' + task.project_id; });
       OB.bindFiles(el, { task_id: task.id, project_id: task.project_id }, () => { fullHistory = null; if (!dirty) baseTask = snapshot(getTask()); render(); });
+      if (activeTab === 'links') OB.bindLinks(el, task, { onOpen: (id) => OB.openTask(id, { onChanged: () => render() }), onChange: () => { fullHistory = null; if (!dirty) baseTask = snapshot(getTask()); render(); } });
       el.querySelectorAll('[name="task-visibility"]').forEach(r => r.onchange = () => el.querySelector('[data-role="viewers"]').classList.toggle('hidden', r.value !== 'restricted'));
       el.querySelector('[data-role="save-access"]')?.addEventListener('click', async () => {
         try { await OB.api('PATCH', '/api/tasks/' + task.id, { visibility: el.querySelector('[name="task-visibility"]:checked').value, ...OB.readViewers(el) }); fullHistory = null; await OB.refresh(); render(); OB.success('Видимость задачи сохранена'); } catch (e) { OB.error(e); }
@@ -2647,7 +2826,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         const depts = admin ? OB.state.departments : OB.state.departments.filter(d => d.id === p.department_id);
         return `<div class="form-grid">
           <div class="field"><label>Название <span class="req">*</span></label><input class="input" data-f="name" value="${OB.esc(p.name)}" maxlength="160"></div>
-          <div class="field"><label>Код проекта</label><input class="input" value="${OB.esc(p.key)}" disabled><span class="hint">Код неизменяем: на него ссылаются ключи задач.</span></div>
+          <div class="field"><label>Код проекта</label><input class="input" ${admin ? 'data-f="key"' : 'disabled'} value="${OB.esc(p.key)}" maxlength="12" style="text-transform:uppercase"><span class="hint">${admin ? `Вместе с кодом изменятся ключи всех задач: ${OB.esc(p.key)}-1 и далее. Номера сохранятся.` : 'Код меняет администратор на компьютере.'}</span></div>
           <div class="field span-2"><label>Описание</label><textarea class="textarea" data-f="description" rows="4">${OB.esc(p.description || '')}</textarea></div>
           <div class="field"><label>Отдел</label><select class="select" data-f="department_id" ${admin ? '' : 'disabled'}>${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), p.department_id)}</select></div>
           <div class="field"><label>Руководитель проекта</label><select class="select" data-f="lead_id">${leadOptions(p.lead_id)}</select></div>
@@ -2702,6 +2881,12 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         OB.bindAvatarField(body);
         body.querySelector('[data-main-save]').onclick = async () => {
           const patch = { name: setMainValue(null, 'name'), description: setMainValue(null, 'description'), lead_id: setMainValue(null, 'lead_id') ? Number(setMainValue(null, 'lead_id')) : null, start_date: setMainValue(null, 'start_date') || null, end_date: setMainValue(null, 'end_date') || null, color: OB.readPalette(body, 'project-color'), avatar: OB.readAvatar(body), archived: setMainValue(null, 'archived') };
+          const key = (setMainValue(null, 'key') || '').trim().toUpperCase();
+          if (OB.isAdmin() && key !== p.key) {
+            if (!key) { OB.toast('Укажите код проекта', 'error'); return; }
+            if (!await OB.confirm({ title: 'Изменить код проекта?', html: `Ключи всех задач изменятся: <b>${OB.esc(p.key)}-1</b> станет <b>${OB.esc(key)}-1</b>. Прежние ключи в текстах задач, комментариях и документах останутся как были.`, confirmText: 'Изменить код', danger: false })) return;
+            patch.key = key;
+          }
           const deptSel = body.querySelector('[data-f="department_id"]'); if (deptSel && !deptSel.disabled) patch.department_id = Number(deptSel.value);
           try { await OB.api('PATCH', '/api/projects/' + p.id, patch); await OB.refresh(); OB.success('Настройки проекта сохранены'); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         };
@@ -3008,91 +3193,176 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
 (function () {
   'use strict';
   const OB = window.Orbita;
-  const state = { projectId: null, zoom: 34, showDone: true, scrollLeft: null };
+  const KEY = 'orbita_gantt';
+  const state = { ids: null, zoom: 34, showDone: true, scrollLeft: null, pickerOpen: false };
   const DAY = 86400000;
 
   function dateAt(d) { return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }
   function dayIndex(d, base) { return Math.round((dateAt(OB.parseDate(d)) - dateAt(base)) / DAY); }
 
-  function render(root, ctx = {}) {
-    let pid = ctx.query && ctx.query.project ? Number(ctx.query.project) : state.projectId;
-    if (!pid || !OB.project(pid)) pid = OB.state.projects.find(p => !p.archived)?.id || OB.state.projects[0]?.id;
-    if (!pid) { root.innerHTML = `<div class="page-head"><h1>Диаграмма Ганта</h1></div>` + OB.emptyState('gantt', 'Нет проектов для планирования', 'Создайте проект и добавьте задачи с датами.'); return; }
-    state.projectId = pid;
-    const project = OB.project(pid);
-    const all = OB.state.tasks.filter(t => t.project_id === pid && !t.archived && (state.showDone || !OB.isDone(t)));
-    const scheduled = all.filter(t => t.due_date || t.start_date).map(t => ({ t, s: t.start_date || t.due_date, e: t.due_date || t.start_date })).sort((a, b) => a.s.localeCompare(b.s) || a.e.localeCompare(b.e));
-    const unscheduled = all.filter(t => !t.due_date && !t.start_date);
-    const today = new Date(); const todayStr = OB.toDateStr(today);
-    let minDate = today, maxDate = today;
-    for (const x of scheduled) { const sd = OB.parseDate(x.s), ed = OB.parseDate(x.e); if (sd < minDate) minDate = sd; if (ed > maxDate) maxDate = ed; }
-    minDate = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate() - 7);
-    maxDate = new Date(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate() + 14);
-    if ((maxDate - minDate) / DAY < 34) maxDate = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate() + 34);
-    const totalDays = Math.round((dateAt(maxDate) - dateAt(minDate)) / DAY) + 1;
-    const dw = state.zoom;
-    const days = [];
-    for (let i = 0; i < totalDays; i++) { const d = new Date(minDate.getFullYear(), minDate.getMonth(), minDate.getDate() + i); days.push({ d, str: OB.toDateStr(d), dow: d.getDay(), weekend: d.getDay() === 0 || d.getDay() === 6, today: OB.toDateStr(d) === todayStr }); }
-    const months = [];
-    for (const day of days) { const key = day.d.getFullYear() + '-' + day.d.getMonth(); let m = months[months.length - 1]; if (!m || m.key !== key) { m = { key, label: `${OB.MONTHS[day.d.getMonth()]} ${day.d.getFullYear()}`, count: 0 }; months.push(m); } m.count++; }
-    const timelineWidth = totalDays * dw;
-    const todayOffset = dayIndex(todayStr, minDate);
+  /** Выбранные проекты: из адреса, затем из прошлого выбора. Пустой выбор допустим, если его сделал сам пользователь. */
+  function selectedIds(query) {
+    const exists = (ids) => ids.map(Number).filter(id => OB.project(id));
+    if (query && query.project) { const ids = exists(query.project.split(',')); if (ids.length) return ids; }
+    if (!state.ids) { try { state.ids = JSON.parse(localStorage.getItem(KEY)); } catch { /* выбор не сохранился */ } }
+    if (Array.isArray(state.ids) && (!state.ids.length || exists(state.ids).length)) return exists(state.ids);
+    const first = OB.state.projects.find(p => !p.archived) || OB.state.projects[0]; return first ? [first.id] : [];
+  }
+  function select(ids) {
+    state.ids = ids; try { localStorage.setItem(KEY, JSON.stringify(ids)); } catch { /* выбор не запомнится */ }
+    // Адрес обновляется без перехода: страница не перерисовывается, и список проектов остаётся открытым.
+    history.replaceState(null, '', '#/gantt' + (ids.length ? '?project=' + ids.join(',') : ''));
+  }
 
-    const editable = OB.canEdit(pid);
-    const bgCells = `<div class="gantt-row-bg" style="width:${timelineWidth}px">${days.map(d => `<div class="gantt-day-bg ${d.weekend ? 'weekend' : ''}" style="width:${dw}px"></div>`).join('')}</div>`;
-    const rows = scheduled.map(({ t, s, e }) => {
-      const startIdx = dayIndex(s, minDate), endIdx = dayIndex(e, minDate); const width = Math.max(dw, (endIdx - startIdx + 1) * dw);
-      const done = OB.isDone(t); const overdue = OB.isOverdue(t);
-      const elapsed = Math.max(0, Math.min(1, (todayOffset - startIdx + 1) / Math.max(1, endIdx - startIdx + 1)));
-      const prog = done ? 100 : Math.round(elapsed * 100);
+  /** Всё, что показано на диаграмме. По этим же данным строится файл Excel. */
+  function buildModel(ids) {
+    const projects = ids.map(OB.project), all = OB.state.tasks.filter(t => ids.includes(t.project_id) && !t.archived && (state.showDone || !OB.isDone(t)));
+    const byDate = all.filter(t => t.due_date || t.start_date).map(t => ({ t, s: t.start_date || t.due_date, e: t.due_date || t.start_date })).sort((a, b) => a.s.localeCompare(b.s) || a.e.localeCompare(b.e));
+    const rows = [], done = new Set();
+    for (const project of projects) {
+      const own = byDate.filter(x => x.t.project_id === project.id), here = new Set(own.map(x => x.t.id));
+      // Подзадачи идут сразу под родителем с отступом.
+      const put = (x, depth) => { if (done.has(x.t.id)) return; done.add(x.t.id); rows.push({ ...x, project, depth }); own.filter(y => y.t.parent_id === x.t.id).forEach(y => put(y, depth + 1)); };
+      own.filter(x => !here.has(x.t.parent_id)).forEach(x => put(x, 0)); own.forEach(x => put(x, 0));
+    }
+    const today = new Date(); let min = today, max = today;
+    for (const x of rows) { const s = OB.parseDate(x.s), e = OB.parseDate(x.e); if (s < min) min = s; if (e > max) max = e; }
+    min = OB.addDays(min, -7); max = OB.addDays(max, 14);
+    if ((max - min) / DAY < 34) max = OB.addDays(min, 34);
+    const shown = new Map(rows.map(x => [x.t.id, x]));
+    // Зависимость: from (ждёт) → to (должна завершиться раньше).
+    const deps = (OB.state.task_links || []).filter(l => l.kind === 'depends' && shown.has(l.from_id) && shown.has(l.to_id)).map(l => ({ from: shown.get(l.from_id), to: shown.get(l.to_id) }));
+    return { projects, rows, deps, unscheduled: all.filter(t => !t.due_date && !t.start_date), min, totalDays: Math.round((dateAt(max) - dateAt(min)) / DAY) + 1, total: all.length };
+  }
+  const isLate = (d) => !OB.isDone(d.to.t) && d.from.s < d.to.e;
+  const barState = (t) => (OB.isDone(t) ? 'done' : OB.isOverdue(t) ? 'overdue' : '');
+
+  function render(root, ctx = {}) {
+    if (!OB.state.projects.length) { root.innerHTML = `<div class="page-head"><h1>Диаграмма Ганта</h1></div>` + OB.emptyState('gantt', 'Нет проектов для планирования', 'Создайте проект и добавьте задачи с датами.'); return; }
+    state.ids = selectedIds(ctx.query);
+    const editable = OB.editableProjects().length > 0;
+    const items = OB.state.projects.filter(p => !p.archived || state.ids.includes(p.id)).concat(OB.state.projects.filter(p => p.archived && !state.ids.includes(p.id)))
+      .map(p => ({ value: p.id, label: `${p.key} · ${p.name}`, html: `<span class="dot-lg" style="background:${OB.esc(p.color)}"></span><span>${OB.esc(p.key)} · ${OB.esc(p.name)}${p.archived ? ' <span class="muted small">в архиве</span>' : ''}</span>` }));
+    root.innerHTML = `
+      <div class="page-head"><div><h1>Диаграмма Ганта</h1><div class="desc">Планируйте сроки на одной шкале. Перетаскивайте полосу, чтобы сдвинуть задачу, или тяните за её края, чтобы изменить начало и окончание.</div></div>
+        <div class="page-actions"><button class="btn" data-action="gantt-excel">${OB.icon('download', 15)} Выгрузить в Excel</button>${editable ? `<button class="btn btn-primary" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button>` : ''}</div></div>
+      <div class="gantt-toolbar">
+        <div class="gantt-projects">${OB.pickerHTML('gantt-projects', items, state.ids, { empty: 'Выберите проекты', open: state.pickerOpen })}</div>
+        <button class="btn btn-sm" data-action="gantt-all">Все проекты</button>
+        <div class="segmented">${[[24, 'Компактно'], [34, 'Стандарт'], [54, 'Крупно']].map(([z, l]) => `<button class="${state.zoom === z ? 'active' : ''}" data-zoom="${z}">${l}</button>`).join('')}</div>
+        <label class="checkbox" style="font-size:12px"><input type="checkbox" data-role="gantt-show-done" ${state.showDone ? 'checked' : ''}><span>Показывать выполненные</span></label>
+        <button class="btn btn-sm" data-action="gantt-today">${OB.icon('calendar', 14)} Сегодня</button>
+        <span class="muted small" style="margin-left:auto" data-role="gantt-count"></span>
+      </div><div data-role="gantt-chart"></div>`;
+    const picker = root.querySelector('[data-picker="gantt-projects"]'), redraw = () => drawChart(root);
+    picker.addEventListener('toggle', () => { state.pickerOpen = picker.open; });
+    picker.addEventListener('change', () => { const ids = OB.readPicker(root, 'gantt-projects'); select(state.ids.filter(id => ids.includes(id)).concat(ids.filter(id => !state.ids.includes(id)))); state.scrollLeft = null; redraw(); });
+    root.querySelector('[data-action="gantt-all"]').onclick = () => { select(OB.state.projects.filter(p => !p.archived).map(p => p.id)); state.scrollLeft = null; render(root); };
+    root.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { state.zoom = Number(b.dataset.zoom); state.scrollLeft = null; root.querySelectorAll('[data-zoom]').forEach(x => x.classList.toggle('active', x === b)); redraw(); });
+    root.querySelector('[data-role="gantt-show-done"]').onchange = (e) => { state.showDone = e.target.checked; redraw(); };
+    root.querySelector('[data-action="gantt-today"]').onclick = () => { const sc = root.querySelector('[data-role="gantt-scroll"]'); if (sc) sc.scrollTo({ left: Number(sc.dataset.today), behavior: 'smooth' }); };
+    root.querySelector('[data-action="gantt-excel"]').onclick = () => { const m = buildModel(state.ids); if (!m.total) { OB.toast('На диаграмме нет задач для выгрузки', 'error'); return; } try { OB.download(`Диаграмма Ганта — ${m.projects.length === 1 ? m.projects[0].key : `проектов ${m.projects.length}`} — ${OB.today()}.xlsx`, OB.ganttXlsx(m)); OB.success('Диаграмма сохранена в файл Excel'); } catch (e) { OB.error(e); } };
+    const create = root.querySelector('.page-actions [data-action="new-task"]'); if (create) create.onclick = newTask;
+    redraw();
+  }
+  function newTask() { OB.openTask(null, { projectId: state.ids[0], onChanged: () => OB.rerender() }); }
+
+  function drawChart(root) {
+    const box = root.querySelector('[data-role="gantt-chart"]'), m = buildModel(state.ids), { rows, unscheduled, min } = m, dw = state.zoom;
+    const many = m.projects.length > 1, todayStr = OB.today(), todayOffset = dayIndex(todayStr, min), width = m.totalDays * dw, editable = m.projects.some(p => OB.canEdit(p.id));
+    root.querySelector('[data-role="gantt-count"]').textContent = `${rows.length} ${OB.plural(rows.length, 'задача', 'задачи', 'задач')} на шкале${unscheduled.length ? ` · ${unscheduled.length} без дат` : ''}`;
+    const days = Array.from({ length: m.totalDays }, (_, i) => { const d = OB.addDays(min, i); return { d, weekend: d.getDay() === 0 || d.getDay() === 6, today: i === todayOffset }; });
+    const months = [];
+    for (const { d } of days) { const label = `${OB.MONTHS[d.getMonth()]} ${d.getFullYear()}`, last = months[months.length - 1]; if (last && last.label === label) last.count++; else months.push({ label, count: 1 }); }
+    // Сетка — один повторяющийся фон: отдельная ячейка на каждый день замедляла бы большие диаграммы.
+    const sat = (6 - days[0].d.getDay()) * dw, grid = `width:${width}px;background-image:repeating-linear-gradient(90deg,transparent 0 ${dw - 1}px,#f0f3f8 ${dw - 1}px ${dw}px),linear-gradient(90deg,#f6f8fc ${2 * dw}px,transparent 0);background-size:auto,${7 * dw}px 100%;background-position:0 0,${sat}px 0`;
+    const rowHTML = ({ t, s, e, depth }) => {
+      const a = dayIndex(s, min), b = dayIndex(e, min), w = Math.max(dw, (b - a + 1) * dw), prog = OB.isDone(t) ? 100 : Math.round(Math.max(0, Math.min(1, (todayOffset - a + 1) / Math.max(1, b - a + 1))) * 100);
       return `<div class="gantt-row" data-gantt-row="${t.id}">
-        <div class="gantt-label" data-gantt-label="${t.id}"><span class="key">${OB.esc(t.key)}</span><span class="nm">${OB.esc(t.title)}</span><span class="av">${OB.assigneesHTML(t, { max: 2 })}</span></div>
-        <div class="gantt-timeline" style="width:${timelineWidth}px">${bgCells}
-          <div class="gantt-bar ${done ? 'done' : overdue ? 'overdue' : ''}" data-bar-id="${t.id}" data-start="${s}" data-end="${e}" style="left:${startIdx * dw + 2}px;width:${Math.max(10, width - 4)}px" title="${OB.esc(t.title)} · ${OB.fmtDate(s, { year: true })} — ${OB.fmtDate(e, { year: true })}">
+        <div class="gantt-label" data-gantt-label="${t.id}" ${depth ? `style="padding-left:${12 + Math.min(depth, 5) * 14}px"` : ''}>${depth ? '<span class="muted">↳</span>' : ''}<span class="key">${OB.esc(t.key)}</span><span class="nm" title="${OB.esc(t.title)}">${OB.esc(t.title)}</span><span class="av">${OB.assigneesHTML(t, { max: 2 })}</span></div>
+        <div class="gantt-timeline" style="${grid}">
+          <div class="gantt-bar ${barState(t)}" data-bar-id="${t.id}" data-start="${s}" data-end="${e}" style="left:${a * dw + 2}px;width:${Math.max(10, w - 4)}px" title="${OB.esc(t.title)} · ${OB.fmtDate(s, { year: true })} — ${OB.fmtDate(e, { year: true })}">
             <span class="gantt-progress" style="width:${prog}%"></span><span class="handle left" data-handle="left"></span><span class="bar-label">${OB.esc(t.title)}</span><span class="handle right" data-handle="right"></span>
           </div>
         </div>
       </div>`;
-    }).join('');
-
-    root.innerHTML = `
-      <div class="page-head"><div><h1>Диаграмма Ганта</h1><div class="desc">Планируйте сроки на одной шкале. Перетаскивайте полосу, чтобы сдвинуть задачу, или тяните за её края, чтобы изменить начало и окончание.</div></div>
-        <div class="page-actions">${editable ? `<button class="btn btn-primary" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button>` : ''}</div></div>
-      <div class="gantt-toolbar">
-        <select class="select" data-role="gantt-project" style="min-width:230px">${OB.projectOptions(pid)}</select>
-        <div class="segmented"><button class="${dw === 24 ? 'active' : ''}" data-zoom="24">Компактно</button><button class="${dw === 34 ? 'active' : ''}" data-zoom="34">Стандарт</button><button class="${dw === 54 ? 'active' : ''}" data-zoom="54">Крупно</button></div>
-        <label class="checkbox" style="font-size:12px"><input type="checkbox" data-role="gantt-show-done" ${state.showDone ? 'checked' : ''}><span>Показывать выполненные</span></label>
-        <button class="btn btn-sm" data-action="gantt-today">${OB.icon('calendar', 14)} Сегодня</button>
-        <span class="muted small" style="margin-left:auto">${scheduled.length} ${OB.plural(scheduled.length, 'задача', 'задачи', 'задач')} на шкале${unscheduled.length ? ` · ${unscheduled.length} без дат` : ''}</span>
-      </div>
-      ${scheduled.length ? `<div class="gantt-shell"><div class="gantt-scroll" data-role="gantt-scroll"><div class="gantt-inner" style="width:${270 + timelineWidth}px">
-        <div class="gantt-head"><div class="gantt-label-head">Задача · ${OB.esc(project.name)}</div><div style="width:${timelineWidth}px"><div class="gantt-months">${months.map(m => `<div class="gantt-month" style="width:${m.count * dw}px">${OB.esc(m.label)}</div>`).join('')}</div><div class="gantt-days">${days.map(d => `<div class="gantt-day ${d.weekend ? 'weekend' : ''} ${d.today ? 'today' : ''}" style="width:${dw}px">${d.d.getDate()}</div>`).join('')}</div></div></div>
-        <div style="position:relative"><div class="gantt-today-line" style="left:${270 + todayOffset * dw + Math.floor(dw / 2)}px"></div>${rows}</div>
+    };
+    const body = m.projects.map(p => { const own = rows.filter(x => x.project === p); return own.length ? (many ? `<div class="gantt-row gantt-group" style="width:calc(var(--gantt-label) + ${width}px)"><div class="gantt-label"><span class="dot-lg" style="background:${OB.esc(p.color)}"></span><span class="nm">${OB.esc(p.name)}</span><span class="pill-count av">${own.length}</span></div></div>` : '') + own.map(rowHTML).join('') : ''; }).join('');
+    box.innerHTML = `
+      ${rows.length ? `<div class="gantt-shell"><div class="gantt-scroll" data-role="gantt-scroll" data-today="${Math.max(0, (todayOffset - 5) * dw)}"><div class="gantt-inner" style="width:calc(var(--gantt-label) + ${width}px)">
+        <div class="gantt-head"><div class="gantt-label-head">${many ? `Задачи · ${m.projects.length} ${OB.plural(m.projects.length, 'проект', 'проекта', 'проектов')}` : `Задача · ${OB.esc(m.projects[0].name)}`}</div><div style="width:${width}px"><div class="gantt-months">${months.map(x => `<div class="gantt-month" style="width:${x.count * dw}px">${OB.esc(x.label)}</div>`).join('')}</div><div class="gantt-days">${days.map(d => `<div class="gantt-day ${d.weekend ? 'weekend' : ''} ${d.today ? 'today' : ''}" style="width:${dw}px">${d.d.getDate()}</div>`).join('')}</div></div></div>
+        <div style="position:relative" data-role="gantt-rows"><div class="gantt-today-line" style="left:calc(var(--gantt-label) + ${todayOffset * dw + Math.floor(dw / 2)}px)"></div>${body}<div data-role="gantt-arrows"></div></div>
       </div></div></div>
-      <div class="gantt-legend"><span><i style="background:#6565e0"></i> В работе</span><span><i style="background:#16a399"></i> Выполнено</span><span><i style="background:#e25c5c"></i> Просрочено</span><span><i style="background:#ef4444;width:2px;height:12px;border-radius:0"></i> Сегодня</span><span>Подсказка: полосу можно двигать, края — растягивать; точные даты также редактируются в карточке задачи.</span></div>`
-      : OB.emptyState('gantt', scheduled.length ? 'Нет задач для отображения' : (state.showDone && all.length ? 'Нет задач с датами' : 'Пока нечего планировать'), 'Чтобы задача появилась на диаграмме Ганта, укажите «Планируемое начало» и/или «Срок выполнения». Без дат задачи собраны в списке ниже.', `<button class="btn btn-primary mt-8" data-action="new-task">${OB.icon('plus', 15)} Создать задачу</button>`)}
-      ${unscheduled.length ? `<div class="gantt-unscheduled"><div class="section-title mb-8">Задачи без дат <span class="pill-count">${unscheduled.length}</span></div><div class="card card-pad" style="padding:8px 16px">${unscheduled.map(t => `<div class="compact-task" data-task-id="${t.id}"><div class="info"><div class="name">${OB.esc(t.key)} · ${OB.esc(t.title)}</div><div class="meta">${OB.statusChip(OB.status(t.status_id))}${OB.assigneeNames(t) ? `<span>${OB.esc(OB.assigneeNames(t))}</span>` : ''}</div></div><button class="btn btn-sm" data-plan-task="${t.id}">${OB.icon('calendar', 13)} Назначить даты</button></div>`).join('')}</div></div>` : ''}`;
+      <div class="gantt-legend"><span><i style="background:#6565e0"></i> В работе</span><span><i style="background:#16a399"></i> Выполнено</span><span><i style="background:#e25c5c"></i> Просрочено</span><span><i style="background:#ef4444;width:2px;height:12px;border-radius:0"></i> Сегодня</span>${m.deps.length ? '<span><i style="background:#64748b;height:2px;border-radius:0"></i> Зависимость</span><span><i style="background:#dc2626;height:2px;border-radius:0"></i> Начинается раньше, чем завершится нужная задача</span>' : '<span>Стрелки зависимостей появятся, если связать задачи на вкладке «Связи» в карточке.</span>'}</div>`
+      : !state.ids.length ? OB.emptyState('gantt', 'Проекты не выбраны', 'Отметьте один или несколько проектов в списке над диаграммой.')
+      : OB.emptyState('gantt', m.total ? 'Нет задач с датами' : 'Пока нечего планировать', 'Чтобы задача появилась на диаграмме Ганта, укажите «Планируемое начало» и/или «Срок выполнения». Без дат задачи собраны в списке ниже.', editable ? `<button class="btn btn-primary mt-8" data-action="new-task">${OB.icon('plus', 15)} Создать задачу</button>` : '')}
+      ${unscheduled.length ? `<div class="gantt-unscheduled"><div class="section-title mb-8">Задачи без дат <span class="pill-count">${unscheduled.length}</span></div><div class="card card-pad" style="padding:8px 16px">${unscheduled.map(t => `<div class="compact-task" data-task-id="${t.id}"><div class="info"><div class="name">${OB.esc(t.key)} · ${OB.esc(t.title)}</div><div class="meta">${OB.statusChip(OB.status(t.status_id))}${OB.assigneeNames(t) ? `<span>${OB.esc(OB.assigneeNames(t))}</span>` : ''}</div></div>${OB.canEdit(t.project_id) ? `<button class="btn btn-sm" data-plan-task="${t.id}">${OB.icon('calendar', 13)} Назначить даты</button>` : ''}</div>`).join('')}</div></div>` : ''}`;
+    drawArrows(box, m, dw, width);
 
-    root.querySelector('[data-role="gantt-project"]').onchange = (e) => { state.projectId = Number(e.target.value); state.scrollLeft = null; location.hash = '#/gantt?project=' + e.target.value; };
-    root.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { state.zoom = Number(b.dataset.zoom); render(root, { query: { project: String(pid) } }); });
-    root.querySelector('[data-role="gantt-show-done"]').onchange = (e) => { state.showDone = e.target.checked; render(root, { query: { project: String(pid) } }); };
-    root.querySelector('[data-action="gantt-today"]')?.addEventListener('click', () => { const sc = root.querySelector('[data-role="gantt-scroll"]'); if (sc) sc.scrollTo({ left: Math.max(0, (todayOffset - 5) * dw), behavior: 'smooth' }); });
-    root.querySelectorAll('[data-action="new-task"]').forEach(b => b.onclick = () => OB.openTask(null, { projectId: pid, onChanged: () => OB.rerender() }));
-    root.querySelectorAll('[data-task-id]').forEach(el => el.onclick = () => OB.openTask(Number(el.dataset.taskId), { onChanged: () => OB.rerender() }));
-    root.querySelectorAll('[data-plan-task]').forEach(b => b.onclick = (e) => { e.stopPropagation(); OB.openTask(Number(b.dataset.planTask), { onChanged: () => OB.rerender() }); });
-    const scroller = root.querySelector('[data-role="gantt-scroll"]');
+    const open = (id) => OB.openTask(Number(id), { onChanged: () => OB.rerender() });
+    const create = box.querySelector('[data-action="new-task"]'); if (create) create.onclick = newTask;
+    box.querySelectorAll('[data-task-id]').forEach(el => el.onclick = () => open(el.dataset.taskId));
+    const scroller = box.querySelector('[data-role="gantt-scroll"]');
     if (scroller) {
-      if (state.scrollLeft !== null) scroller.scrollLeft = state.scrollLeft; else scroller.scrollLeft = Math.max(0, (todayOffset - 5) * dw);
+      scroller.scrollLeft = state.scrollLeft !== null ? state.scrollLeft : Number(scroller.dataset.today);
       scroller.addEventListener('scroll', () => { state.scrollLeft = scroller.scrollLeft; }, { passive: true });
     }
-    root.querySelectorAll('.gantt-label').forEach(l => l.onclick = () => OB.openTask(Number(l.dataset.ganttLabel), { onChanged: () => OB.rerender() }));
-    root.querySelectorAll('.gantt-bar').forEach(bar => attachBarDrag(bar, root, pid));
+    box.querySelectorAll('[data-gantt-label]').forEach(l => l.onclick = () => open(l.dataset.ganttLabel));
+    box.querySelectorAll('.gantt-bar').forEach(bar => attachBarDrag(bar, root));
   }
 
-  function attachBarDrag(bar, root, pid) {
+  /** Стрелка идёт от конца задачи, которая должна завершиться раньше, к началу той, что её ждёт. */
+  function drawArrows(box, m, dw, width) {
+    const holder = box.querySelector('[data-role="gantt-arrows"]'); if (!holder || !m.deps.length) return;
+    const rowOf = (x) => box.querySelector(`[data-gantt-row="${x.t.id}"]`), mid = (x) => { const r = rowOf(x); return r.offsetTop + 21; };
+    const paths = m.deps.map(d => {
+      const x1 = (dayIndex(d.to.e, m.min) + 1) * dw - 2, x2 = dayIndex(d.from.s, m.min) * dw + 1, y1 = mid(d.to), y2 = mid(d.from), late = isLate(d);
+      // Когда места между полосами нет, линия обходит их по промежутку между строками.
+      const line = x2 >= x1 + 14 ? `M${x1} ${y1}H${x1 + 7}V${y2}H${x2 - 1}` : `M${x1} ${y1}H${x1 + 7}V${y2 + (y2 > y1 ? -20 : 20)}H${x2 - 9}V${y2}H${x2 - 1}`;
+      return `<path d="${line}" class="${late ? 'late' : ''}" marker-end="url(#gantt-arrow${late ? '-late' : ''})" data-dep="${d.from.t.id}-${d.to.t.id}"/>`;
+    }).join('');
+    const marker = (id, color) => `<marker id="${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:${color};stroke:none"/></marker>`;
+    holder.innerHTML = `<svg class="gantt-arrows" width="${width}" height="${box.querySelector('[data-role="gantt-rows"]').offsetHeight}"><defs>${marker('gantt-arrow', '#64748b')}${marker('gantt-arrow-late', '#dc2626')}</defs>${paths}</svg>`;
+  }
+
+  // ---------- выгрузка в Excel ----------
+  const MAX_COLUMNS = 400;
+  /** Лист с таблицей задач и цветными полосами по дням; на длинных сроках один столбец — неделя или больше. */
+  OB.ganttXlsx = function (m) {
+    const step = [1, 7, 28, 91, 364].find(s => m.totalDays / s <= MAX_COLUMNS) || Math.ceil(m.totalDays / MAX_COLUMNS), line = '#D9DFEA', today = dayIndex(OB.today(), m.min);
+    const info = ['Код', 'Задача', 'Проект', 'Исполнители', 'Статус', 'Начало', 'Окончание', 'Дней', 'Зависит от'], widths = [12, 44, 22, 26, 15, 11.5, 11.5, 7, 18];
+    const head = { bold: true, fill: '#EEF1F8', border: line, align: 'center', wrap: true }, cell = { border: line }, center = { border: line, align: 'center' };
+    const cols = Array.from({ length: Math.ceil(m.totalDays / step) }, (_, i) => ({ from: i * step, to: i * step + step - 1, d: OB.addDays(m.min, i * step) }));
+    const monthRow = [], merges = [`A1:${OB.xlsxColumn(info.length - 1)}1`]; let start = 0;
+    cols.forEach((c, i) => {
+      const label = (x) => `${OB.MONTHS[x.d.getMonth()]} ${x.d.getFullYear()}`; if (i && label(c) === label(cols[i - 1])) { monthRow.push({ v: '', s: head }); return; }
+      if (i - start > 1) merges.push(`${OB.xlsxColumn(info.length + start)}1:${OB.xlsxColumn(info.length + i - 1)}1`);
+      start = i; monthRow.push({ v: label(c), s: { ...head, align: 'left', wrap: false } });
+    });
+    if (cols.length - start > 1) merges.push(`${OB.xlsxColumn(info.length + start)}1:${OB.xlsxColumn(info.length + cols.length - 1)}1`);
+    const title = `Диаграмма Ганта на ${OB.today().split('-').reverse().join('.')}: ${m.projects.map(p => p.name).join(', ')}`;
+    const table = (t, x, project, depth = 0) => [
+      { v: t.key, s: cell }, { v: t.title, s: { ...cell, indent: depth } }, { v: project.name, s: cell }, { v: OB.assigneeNames(t), s: cell }, { v: (OB.status(t.status_id) || {}).name, s: cell },
+      ...(x ? [{ date: x.s, s: center }, { date: x.e, s: center }, { v: OB.diffDays(OB.parseDate(x.s), OB.parseDate(x.e)) + 1, s: center }] : [{ v: '', s: center }, { v: '', s: center }, { v: '', s: center }]),
+      { v: OB.taskLinks(t).filter(l => l.type === 'depends_on').map(l => l.task.key).join(', '), s: cell },
+    ];
+    const colors = { '': '#6565E0', done: '#16A399', overdue: '#E25C5C' };
+    const rows = [
+      [{ v: title, s: { bold: true, size: 13 } }, ...Array(info.length - 1).fill(null), ...monthRow],
+      [...info.map(v => ({ v, s: head })), ...cols.map(c => ({ v: step === 1 ? c.d.getDate() : `${c.d.getDate()}.${String(c.d.getMonth() + 1).padStart(2, '0')}`, s: { ...head, wrap: false, size: 8, ...(today >= c.from && today <= c.to ? { fill: '#FDE2E2', color: '#B91C1C' } : {}) } }))],
+      ...m.rows.map(x => { const a = dayIndex(x.s, m.min), b = dayIndex(x.e, m.min); return [...table(x.t, x, x.project, x.depth), ...cols.map(c => ({ v: '', s: { border: line, ...(c.from <= b && c.to >= a ? { fill: colors[barState(x.t)] } : step === 1 && [0, 6].includes(c.d.getDay()) ? { fill: '#F3F5FA' } : {}) } }))]; }),
+      ...m.unscheduled.map(t => table(t, null, OB.project(t.project_id))),
+    ];
+    const last = rows.length;
+    rows.push([], [null, { v: 'Обозначения', s: { bold: true } }], ...[['', 'В работе'], ['done', 'Выполнено'], ['overdue', 'Просрочено']].map(([k, v]) => [{ v: '', s: { fill: colors[k] } }, { v }]));
+    if (step > 1) rows.push([null, { v: `Один столбец шкалы — ${step} ${OB.plural(step, 'день', 'дня', 'дней')}` }]);
+    return OB.makeXlsx([{ name: 'Диаграмма Ганта', cols: [...widths, ...cols.map(() => (step === 1 ? 3.2 : 5.5))], rows, merges, freeze: { row: 2, col: 2 }, filter: `A2:${OB.xlsxColumn(info.length - 1)}${last}` }]);
+  };
+
+  function attachBarDrag(bar, root) {
     let drag = null;
     bar.addEventListener('pointerdown', (e) => {
-      if ((e.button !== undefined && e.button !== 0) || !OB.canEdit(pid)) return;
+      if ((e.button !== undefined && e.button !== 0) || !OB.canEdit(OB.task(bar.dataset.barId)?.project_id)) return;
       e.preventDefault(); e.stopPropagation();
       const handle = e.target.closest('[data-handle]');
       drag = { mode: handle ? handle.dataset.handle : 'move', startX: e.clientX, origStart: bar.dataset.start, origEnd: bar.dataset.end, dw: state.zoom, pointerId: e.pointerId, previewStart: bar.dataset.start, previewEnd: bar.dataset.end, moved: false, bar };
@@ -3119,8 +3389,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       if (!d.moved || (d.previewStart === d.origStart && d.previewEnd === d.origEnd)) { if (label && task) label.textContent = task.title; return; }
       const scroller = root.querySelector('[data-role="gantt-scroll"]'); if (scroller) state.scrollLeft = scroller.scrollLeft;
       bar.dataset.dragJustHappened = '1'; setTimeout(() => { try { delete bar.dataset.dragJustHappened; } catch { /* ignore */ } }, 80);
-      try { await OB.api('PATCH', '/api/tasks/' + bar.dataset.barId, { start_date: d.previewStart, due_date: d.previewEnd }); await OB.refresh(); OB.success(`Сроки задачи обновлены: ${OB.fmtDate(d.previewStart, { short: true })} — ${OB.fmtDate(d.previewEnd, { short: true })}`); render(root, { query: { project: String(pid) } }); }
-      catch (err) { OB.error(err); render(root, { query: { project: String(pid) } }); }
+      try { await OB.api('PATCH', '/api/tasks/' + bar.dataset.barId, { start_date: d.previewStart, due_date: d.previewEnd }); await OB.refresh(); OB.success(`Сроки задачи обновлены: ${OB.fmtDate(d.previewStart, { short: true })} — ${OB.fmtDate(d.previewEnd, { short: true })}`); drawChart(root); }
+      catch (err) { OB.error(err); drawChart(root); }
     };
     bar.addEventListener('pointerup', finish);
     bar.addEventListener('pointercancel', () => { if (drag) { drag = null; bar.classList.remove('dragging'); document.body.style.userSelect = ''; OB.rerender && OB.rerender(); } });
@@ -3778,7 +4048,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     setup: 'Первичная настройка', login: 'Вход в систему', login_failed: 'Неудачная попытка входа', password_change: 'Смена пароля',
     user_create: 'Создание пользователя', user_update: 'Изменение пользователя', user_delete: 'Удаление пользователя', impersonate_start: 'Режим бога: вход', impersonate_end: 'Режим бога: выход', logout: 'Выход из системы', login_blocked: 'Вход заблокирован: перебор',
     department_create: 'Создание отдела', department_update: 'Изменение отдела', department_delete: 'Удаление отдела', department_member_add: 'В отдел добавлен сотрудник', department_member_remove: 'Из отдела исключён сотрудник',
-    project_create: 'Создание проекта', project_update: 'Изменение проекта', project_delete: 'Удаление проекта', project_member_add: 'Участник проекта', project_member_remove: 'Исключён из проекта',
+    project_create: 'Создание проекта', project_update: 'Изменение проекта', project_delete: 'Удаление проекта', project_key: 'Смена кода проекта', task_link_add: 'Связь задач', task_link_remove: 'Удаление связи задач', project_member_add: 'Участник проекта', project_member_remove: 'Исключён из проекта',
     project_group_add: 'Группа добавлена в проект', project_group_remove: 'Группа убрана из проекта', group_create: 'Создание группы', group_update: 'Изменение группы', group_delete: 'Удаление группы',
     profile_update: 'Изменение профиля', personal_view: 'Просмотр личных данных', personal_update: 'Изменение личных данных', personal_access: 'Доступ к личным данным', attachment_create: 'Добавлен файл', attachment_delete: 'Удалён файл',
     feedback_create: 'Новое обращение', feedback_update: 'Изменение обращения', feedback_done: 'Обращение выполнено', feedback_reopen: 'Обращение возвращено', feedback_delete: 'Удаление обращения', feedback_comment: 'Комментарий к обращению',
@@ -3819,7 +4089,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const users = OB.state.users;
     body.innerHTML = `<div class="row between mb-12"><div><div class="section-title">Учётные записи</div><div class="muted small mt-4">Создавайте сотрудников, назначайте роли, сбрасывайте пароли и входите от имени пользователя для проверки его рабочего места.</div></div><button class="btn btn-primary" data-add-user>${OB.icon('plus', 15)} Новый пользователь</button></div>
       <div class="table-wrap"><div class="table-scroll"><table class="data-table"><thead><tr><th>Пользователь</th><th>Логин</th><th>Роль</th><th>Статус</th><th>Создан</th><th style="text-align:right">Действия</th></tr></thead><tbody>${users.map(u => `<tr>
-        <td><span class="row gap-8">${OB.avatar(u)}<div><div class="strong">${OB.esc([u.display_name, u.middle_name].filter(Boolean).join(' · '))}${u.id === OB.me().id ? ' <span class="badge badge-primary" style="font-size:9px;padding:1px 5px">это вы</span>' : ''}</div><div class="muted small">${OB.esc(u.email || '—')}</div></div></span></td>
+        <td><span class="row gap-8">${OB.avatar(u)}<div><div class="strong">${OB.esc(u.display_name)}${u.id === OB.me().id ? ' <span class="badge badge-primary" style="font-size:9px;padding:1px 5px">это вы</span>' : ''}</div><div class="muted small">${OB.esc(u.email || '—')}</div></div></span></td>
         <td><code style="font-size:11.5px">@${OB.esc(u.username)}</code></td>
         <td><span class="badge ${u.role === 'admin' ? 'badge-primary' : u.role === 'manager' ? 'badge-teal' : 'badge-neutral'}">${OB.roleLabel(u.role)}</span></td>
         <td><span class="badge ${u.active ? 'badge-success' : 'badge-neutral'}"><span class="dot"></span>${u.active ? 'Активен' : 'Отключён'}</span></td>
@@ -3881,8 +4151,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       title: u ? 'Изменить пользователя' : 'Новый пользователь', size: 'lg', sub: u ? `@${u.username}` : 'Пользователь сможет входить на локальный сервер со своих устройств',
       body: `<div class="form-grid">
         <div class="field"><label>Логин <span class="req">*</span></label><input class="input" data-u-username value="${OB.esc(u ? u.username : '')}" placeholder="ivanov" maxlength="40" ${u ? '' : 'autocomplete="off"'}><span class="hint">Латинские буквы, цифры, точка, дефис, подчёркивание.</span></div>
-        <div class="field"><label>Отображаемое имя <span class="req">*</span></label><input class="input" data-u-name value="${OB.esc(u ? u.display_name : '')}" placeholder="Иван Иванов" maxlength="80"></div>
-        <div class="field"><label>Отчество</label><input class="input" data-u-middle value="${OB.esc(u ? u.middle_name || '' : '')}" placeholder="Иванович" maxlength="80"></div>
+        ${OB.nameFieldsHTML(u)}
         <div class="field"><label>Роль</label><select class="select" data-u-role>${OB.optionsHTML([{ value: 'reader', label: 'Читатель — только просмотр там, куда добавлен' }, { value: 'member', label: 'Сотрудник — задачи в своих проектах' }, { value: 'manager', label: 'Руководитель — создаёт проекты и управляет ими' }, { value: 'admin', label: 'Администратор — режим бога' }], u ? u.role : 'member')}</select></div>
         <div class="field"><label>Email (необязательно)</label><input class="input" type="email" data-u-email value="${OB.esc(u ? u.email : '')}" placeholder="name@company.local"></div>
         <div class="field"><label>${u ? 'Новый пароль (оставьте пустым, чтобы не менять)' : 'Пароль'} ${u ? '' : '<span class="req">*</span>'}</label><input class="input" type="password" data-u-password autocomplete="new-password" placeholder="Не менее 8 символов"><span class="hint">${u ? 'После сброса пароля все сеансы пользователя будут завершены.' : 'Минимум 8 символов. Пароль хранится только в виде scrypt-хэша.'}</span></div>
@@ -3892,11 +4161,11 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         </div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)">${u && u.id !== OB.me().id ? `<button class="btn btn-danger-soft left" data-u-delete>${OB.icon('trash', 14)} Удалить пользователя</button>` : ''}<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-u-save>${OB.icon('save', 15)} Сохранить</button></div>`,
       onMount(el, close) {
-        OB.bindAvatarField(el);
+        OB.bindAvatarField(el); OB.bindNames(el);
         el.querySelector('[data-u-save]').onclick = async () => {
-          const username = el.querySelector('[data-u-username]').value.trim().toLowerCase(); const display_name = el.querySelector('[data-u-name]').value.trim(); const password = el.querySelector('[data-u-password]').value;
-          if (!display_name) { OB.toast('Укажите отображаемое имя', 'error'); return; }
-          const body = { username, display_name, role: el.querySelector('[data-u-role]').value, email: el.querySelector('[data-u-email]').value.trim(), color: OB.readPalette(el, 'user-color'), avatar: OB.readAvatar(el), middle_name: el.querySelector('[data-u-middle]').value.trim(), personal_viewer: el.querySelector('[data-u-personal]').checked, active: el.querySelector('[data-u-active]').checked };
+          const username = el.querySelector('[data-u-username]').value.trim().toLowerCase(); const names = OB.readNames(el); const password = el.querySelector('[data-u-password]').value;
+          if (!names.display_name && !names.first_name && !names.last_name) { OB.toast('Укажите имя и фамилию или отображаемое имя', 'error'); return; }
+          const body = { username, ...names, role: el.querySelector('[data-u-role]').value, email: el.querySelector('[data-u-email]').value.trim(), color: OB.readPalette(el, 'user-color'), avatar: OB.readAvatar(el), personal_viewer: el.querySelector('[data-u-personal]').checked, active: el.querySelector('[data-u-active]').checked };
           if (password) body.password = password;
           try { if (u) await OB.api('PATCH', '/api/users/' + u.id, body); else await OB.api('POST', '/api/users', body); await OB.refresh(); close(); OB.success(u ? 'Пользователь обновлён' : 'Пользователь создан'); render(root); } catch (e) { OB.error(e); }
         };
@@ -4185,8 +4454,8 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
   const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
-  // Разделы, которых не было до 1.3.0: в старых данных и снимках их нет.
-  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments'];
+  // Разделы, которых не было до 1.3.0 и 1.4.0: в старых данных и снимках их нет.
+  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links'];
   const COLLECTIONS = [
     { name: 'projects', entity: 'project', keys: PROJECT_KEYS },
     { name: 'tasks', entity: 'task', keys: TASK_KEYS },
@@ -4857,7 +5126,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         <h2>${setup ? 'Создайте рабочее пространство' : 'Рады видеть вас'}</h2>
         <p>${setup ? 'Настройте учётную запись администратора. Она получит полный доступ и сможет приглашать сотрудников.' : 'Войдите под своей учётной записью. Все данные хранятся на компьютере в вашей локальной сети.'}</p>
         <form class="auth-form" id="auth-form" autocomplete="on">
-          ${setup ? `<div class="field"><label>Ваше имя</label><input class="input" name="display_name" placeholder="Например, Анна Администратор" maxlength="80" required autocomplete="name"></div>` : ''}
+          ${setup ? `<div class="field"><label>Имя</label><input class="input" name="first_name" placeholder="Анна" maxlength="80" required autocomplete="given-name"></div><div class="field"><label>Фамилия</label><input class="input" name="last_name" placeholder="Смирнова" maxlength="80" autocomplete="family-name"></div>` : ''}
           <div class="field"><label>Логин</label><input class="input" name="username" value="${setup ? 'admin' : ''}" placeholder="Введите логин" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
           <div class="field"><label>Пароль</label><div style="position:relative"><input class="input" name="password" type="password" placeholder="${setup ? 'Не менее 8 символов' : 'Введите пароль'}" autocomplete="${setup ? 'new-password' : 'current-password'}" minlength="${setup ? 8 : 1}" required style="padding-right:42px"><button type="button" class="icon-btn" data-toggle-pass aria-label="Показать пароль" style="position:absolute;right:4px;top:50%;transform:translateY(-50%)">${icon('eye', 17)}</button></div></div>
           ${setup ? `<div class="field"><label>Повторите пароль</label><input class="input" name="password2" type="password" placeholder="Ещё раз" autocomplete="new-password" minlength="8" required></div>` : ''}
@@ -4878,7 +5147,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
       const btn = root.querySelector('#auth-submit'); const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = 'Подождите…';
       try {
         let res;
-        if (setup) res = await OB.api('POST', '/api/setup', { username, display_name: String(fd.get('display_name') || '').trim() || 'Администратор', password, device: 'desktop' });
+        if (setup) res = await OB.api('POST', '/api/setup', { username, first_name: String(fd.get('first_name') || '').trim(), last_name: String(fd.get('last_name') || '').trim(), password, device: 'desktop' });
         else res = await OB.api('POST', '/api/auth/login', { username, password, device: 'desktop' });
         OB.token = res.token; OB.setToken(res.token); OB.state = res.state; unauthorizedLock = false;
         if (OB.publicInfo) OB.publicInfo.setupRequired = false;
@@ -4888,7 +5157,7 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
         OB.success(setup ? 'Рабочее пространство создано' : 'Вход выполнен');
       } catch (err) { errBox.textContent = err.message || 'Ошибка входа'; errBox.classList.remove('hidden'); btn.disabled = false; btn.innerHTML = old; form.querySelector('[name="password"]').focus(); }
     };
-    setTimeout(() => (setup ? form.querySelector('[name="display_name"]') : form.querySelector('[name="username"]'))?.focus(), 80);
+    setTimeout(() => (setup ? form.querySelector('[name="first_name"]') : form.querySelector('[name="username"]'))?.focus(), 80);
   }
   OB.renderAuth = setAuthMode;
 
@@ -5019,15 +5288,15 @@ svg.icon { flex: 0 0 auto; vertical-align: middle; }
     const ref = OB.openModal({
       title: 'Профиль',
       body: `<div class="row gap-12 mb-16">${OB.avatar(me, 'xl')}<div><div style="font-size:16px;font-weight:700">${OB.esc(me.display_name)}</div><div class="muted small">@${OB.esc(me.username)} · ${OB.roleLabel(me.role)}</div>${me.email ? `<div class="muted small">${OB.esc(me.email)}</div>` : ''}</div></div>
-        ${offline ? '' : `<div class="field mb-8"><label>Отчество</label><input class="input" data-p-middle value="${OB.esc(me.middle_name || '')}" maxlength="80"></div><div class="field mb-8"><label>Цвет значка</label>${OB.paletteHTML('my-color', me.color)}</div><div class="field"><label>Изображение вместо инициалов</label>${OB.avatarFieldHTML(me.avatar)}</div>
+        ${offline ? '' : `<div class="form-grid mb-8">${OB.nameFieldsHTML(me)}</div><div class="field mb-8"><label>Цвет значка</label>${OB.paletteHTML('my-color', me.color)}</div><div class="field"><label>Изображение вместо инициалов</label>${OB.avatarFieldHTML(me.avatar)}</div>
         <div class="row wrap gap-8 mt-12"><button class="btn btn-primary" data-p-save>${icon('save', 15)} Сохранить профиль</button><button class="btn" data-p-personal="${me.id}">${icon('user', 15)} Мои личные данные</button></div>
         ${!OB.isAdmin() && OB.state.personal_owner_ids.length > 1 ? `<div class="field mt-12"><label>Личные данные сотрудников, к которым вам дали доступ</label><select class="select" data-p-others>${OB.optionsHTML(OB.state.personal_owner_ids.filter(id => id !== me.id).map(id => ({ value: id, label: OB.user(id).display_name })), '', 'Выберите сотрудника')}</select></div>` : ''}<div class="divider"></div>`}
         ${offline ? `<div class="alert alert-info mb-12">${icon('usb', 17)}<div>Вы в автономной Android-версии. Пароль и учётную запись можно изменить на компьютере с основной базой.</div></div>` : me.impersonated_by ? `<div class="alert alert-warn mb-12">${icon('shield', 17)}<div>Режим бога: вы действуете от имени пользователя <b>${OB.esc(me.display_name)}</b>. Смена пароля в этом режиме недоступна.</div></div>` : `<div class="field mb-8"><label>Текущий пароль</label><input class="input" type="password" data-p-cur autocomplete="current-password"></div><div class="field mb-8"><label>Новый пароль</label><input class="input" type="password" data-p-new placeholder="Не менее 8 символов" autocomplete="new-password"></div><div class="field"><label>Повторите новый пароль</label><input class="input" type="password" data-p-new2 autocomplete="new-password"></div><button class="btn btn-soft btn-block mt-12" data-p-change>${icon('lock', 15)} Изменить пароль</button>`}
         <div class="divider"></div><div class="row between"><span class="muted small">${offline ? 'Локальная копия на устройстве' : 'Сервер: ' + OB.esc(location.origin)}</span><button class="btn btn-danger-soft btn-sm" data-p-logout>${icon('logout', 14)} Выйти${offline ? ' / сменить данные' : ''}</button></div>`,
       onMount(el, close) {
-        OB.bindAvatarField(el);
+        OB.bindAvatarField(el); OB.bindNames(el);
         el.querySelector('[data-p-save]')?.addEventListener('click', async () => {
-          try { await OB.api('PATCH', '/api/me', { middle_name: el.querySelector('[data-p-middle]').value.trim(), color: OB.readPalette(el, 'my-color'), avatar: OB.readAvatar(el) }); await OB.refresh(); close(); renderShell(); renderRoute(); OB.success('Профиль сохранён'); } catch (e) { OB.error(e); }
+          try { await OB.api('PATCH', '/api/me', { ...OB.readNames(el), color: OB.readPalette(el, 'my-color'), avatar: OB.readAvatar(el) }); await OB.refresh(); close(); renderShell(); renderRoute(); OB.success('Профиль сохранён'); } catch (e) { OB.error(e); }
         });
         el.querySelector('[data-p-personal]')?.addEventListener('click', () => { close(); OB.openPersonal(me.id); });
         el.querySelector('[data-p-others]')?.addEventListener('change', (e) => { const id = Number(e.target.value); if (id) { close(); OB.openPersonal(id); } });

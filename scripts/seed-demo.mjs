@@ -40,7 +40,7 @@ try {
   userIds.admin = setup.state.me.id;
   for (let i = 1; i < accounts.length; i++) {
     const [username, display_name, role, color, , email] = accounts[i];
-    userIds[username] = (await call(admin, 'POST', '/api/users', { username, display_name, email: `${username}@orbita.local`, password: 'demo12345', role, color })).id;
+    userIds[username] = (await call(admin, 'POST', '/api/users', { username, first_name: display_name.split(' ')[0], last_name: display_name.split(' ').slice(1).join(' '), email: `${username}@orbita.local`, password: 'demo12345', role, color })).id;
   }
   const tokens = {}; tokens.admin = admin;
   for (const username of ['anna', 'ivan', 'mikhail', 'elena']) tokens[username] = (await call(null, 'POST', '/api/auth/login', { username, password: 'demo12345', device: 'seed' })).token;

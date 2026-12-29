@@ -40,6 +40,22 @@
     return OB.userItems(OB.state.users.filter(u => selected.includes(u.id) || (u.active && u.role !== 'reader' && !readers.has(u.id))));
   };
 
+  // ---------- ФИО ----------
+  /** Поля имени. Отображаемое имя следует за именем и фамилией, пока его не изменили вручную. */
+  OB.nameFieldsHTML = function (u, { display = true } = {}) {
+    const f = (key, label, hint, max = 80) => `<div class="field"><label>${label}</label><input class="input" data-name="${key}" value="${OB.esc((u && u[key]) || '')}" placeholder="${hint}" maxlength="${max}" autocomplete="off"></div>`;
+    return f('last_name', 'Фамилия', 'Иванов') + f('first_name', 'Имя', 'Иван') + f('middle_name', 'Отчество', 'Иванович')
+      + (display ? f('display_name', 'Отображаемое имя', 'Имя и фамилия', 170) : '');
+  };
+  OB.bindNames = function (root) {
+    const get = (k) => root.querySelector(`[data-name="${k}"]`), display = get('display_name'); if (!display) return;
+    const auto = () => [get('first_name').value.trim(), get('last_name').value.trim()].filter(Boolean).join(' ');
+    let last = auto();
+    for (const k of ['first_name', 'last_name']) get(k).addEventListener('input', () => { if (!display.value.trim() || display.value.trim() === last) display.value = auto(); last = auto(); });
+    display.addEventListener('blur', () => { if (!display.value.trim()) display.value = auto(); });
+  };
+  OB.readNames = (root) => Object.fromEntries(Array.from(root.querySelectorAll('[data-name]')).map(i => [i.dataset.name, i.value.trim()]));
+
   // ---------- палитра и значок ----------
   OB.paletteHTML = function (name, value) {
     const v = String(value || OB.USER_COLORS[0]).toLowerCase(), colors = OB.USER_COLORS.includes(v) ? OB.USER_COLORS : [v, ...OB.USER_COLORS];

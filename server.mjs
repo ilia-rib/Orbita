@@ -9,6 +9,7 @@ import { createApi } from './src/api.mjs';
 import { registerPeople } from './src/people.mjs';
 import { registerFiles } from './src/files.mjs';
 import { registerFeedback } from './src/feedback.mjs';
+import { registerLinks } from './src/links.mjs';
 import { registerSync } from './src/sync.mjs';
 import { VERSION, APP_NAME } from './src/util.mjs';
 import { createLogger } from './src/log.mjs';
@@ -65,7 +66,7 @@ export async function startServer(options = {}) {
   const host = options.host ?? '0.0.0.0';
   let port = options.port ?? 4380;
   const api = createApi({ db, dataDir, port, host, log });
-  for (const register of [registerPeople, registerFiles, registerFeedback, registerSync]) register(api, { db });
+  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerSync]) register(api, { db });
 
   const server = http.createServer(async (req, res) => {
     try {

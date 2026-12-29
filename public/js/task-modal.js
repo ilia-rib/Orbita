@@ -232,6 +232,8 @@
         body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow"><textarea class="textarea" data-role="comment-input" rows="3" placeholder="Написать комментарий…"></textarea><div style="display:flex;justify-content:flex-end;margin-top:7px"><button class="btn btn-primary btn-sm" data-role="add-comment">${OB.icon('message', 14)} Отправить</button></div></div></div>` : ''}</div></div>`;
       } else if (tab === 'files') {
         body = `<div class="drawer-body"><div class="section-title mb-8">Файлы задачи</div>${OB.filesHTML({ task_id: task.id, project_id: task.project_id })}</div>`;
+      } else if (tab === 'links') {
+        body = OB.linksHTML(task);
       } else if (tab === 'access') {
         const members = OB.projectMembers(task.project_id).map(m => m.user);
         body = `<div class="drawer-body" data-no-dirty><div class="section-title mb-8">Кто видит задачу</div><div class="stack gap-8 mb-16">
@@ -244,6 +246,7 @@
           const u = OB.user(h.user_id); const label = OB.labelsForHistory(h.field, task, task.project_id);
           let text;
           if (h.field === 'comment_deleted') text = 'удалил(а) комментарий';
+          else if (h.field === 'link') text = `${h.new_value ? 'добавил(а)' : 'удалил(а)'} связь: <b>${esc(OB.formatHistoryValue('link', h.new_value || h.old_value))}</b>`;
           else if (h.field === 'attachment') text = `добавил(а) файл «${esc(h.new_value || '')}»`;
           else if (h.field === 'attachment_deleted') text = `удалил(а) файл «${esc(h.old_value || '')}»`;
           else if (h.field === 'created') text = `создал(а) задачу ${esc(h.new_value || '')}`;
@@ -263,7 +266,7 @@
         </div>
         <button class="icon-btn" data-role="close-drawer" aria-label="Закрыть">${OB.icon('x', 20)}</button>
       </div>
-      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
+      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('links', 'Связи', 'link', OB.taskLinks(task).length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
       ${body}
       <div class="drawer-foot">
         <div class="left row">${canDelete ? `<button class="btn btn-sm btn-danger-soft" data-role="delete-task">${OB.icon('trash', 14)} Удалить</button>` : ''}<span class="muted small" data-role="saved-hint">Изменено ${OB.timeAgo(task.updated_at)}</span></div>
@@ -295,6 +298,7 @@
       el.querySelector('[data-role="ics-task"]')?.addEventListener('click', () => OB.downloadTaskICS(getTask()));
       el.querySelector('[data-open-project-settings]')?.addEventListener('click', () => { OB.rerender && OB.rerender(); dirty = false; ref.close(); location.hash = '#/projects?settings=' + task.project_id; });
       OB.bindFiles(el, { task_id: task.id, project_id: task.project_id }, () => { fullHistory = null; if (!dirty) baseTask = snapshot(getTask()); render(); });
+      if (activeTab === 'links') OB.bindLinks(el, task, { onOpen: (id) => OB.openTask(id, { onChanged: () => render() }), onChange: () => { fullHistory = null; if (!dirty) baseTask = snapshot(getTask()); render(); } });
       el.querySelectorAll('[name="task-visibility"]').forEach(r => r.onchange = () => el.querySelector('[data-role="viewers"]').classList.toggle('hidden', r.value !== 'restricted'));
       el.querySelector('[data-role="save-access"]')?.addEventListener('click', async () => {
         try { await OB.api('PATCH', '/api/tasks/' + task.id, { visibility: el.querySelector('[name="task-visibility"]:checked').value, ...OB.readViewers(el) }); fullHistory = null; await OB.refresh(); render(); OB.success('Видимость задачи сохранена'); } catch (e) { OB.error(e); }

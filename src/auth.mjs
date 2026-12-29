@@ -30,7 +30,7 @@ export function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, username: u.username, display_name: u.display_name, email: u.email || '',
-    middle_name: u.middle_name || '', role: u.role, color: u.color || '#6366f1', avatar: u.avatar || '', active: !!u.active,
+    first_name: u.first_name || '', last_name: u.last_name || '', middle_name: u.middle_name || '', role: u.role, color: u.color || '#6366f1', avatar: u.avatar || '', active: !!u.active,
     created_at: u.created_at, updated_at: u.updated_at,
   };
 }

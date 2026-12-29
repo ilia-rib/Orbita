@@ -18,7 +18,7 @@
     const passport = [d.passport_series, d.passport_number].filter(Boolean).join(' ');
     const children = (d.children || []).map((c, i) => [`${i + 1}. ${c.name}`, withAge(c.birth_date) || 'дата рождения не указана']);
     return [
-      ['Основное', [['Имя', user.display_name], ['Отчество', user.middle_name], ['Дата рождения', withAge(d.birth_date)], ['Место рождения', d.birth_place]]],
+      ['Основное', [...(user.first_name || user.last_name ? [] : [['Отображаемое имя', user.display_name]]), ['Фамилия', user.last_name], ['Имя', user.first_name], ['Отчество', user.middle_name], ['Дата рождения', withAge(d.birth_date)], ['Место рождения', d.birth_place]]],
       ['Паспорт', [['Серия и номер', passport], ['Дата выдачи', date(d.passport_issued_at)], ['Кем выдан', d.passport_issued_by], ['Адрес регистрации', d.registration_address]]],
       ['Форма допуска', [['Номер', d.clearance_number], ['Дата', date(d.clearance_date)]]],
       ['Семья', [['Семейное положение', { married: 'женат (замужем)', single: 'не женат (не замужем)' }[d.marital_status] || ''], ...(children.length ? children : [['Дети', 'нет сведений']])]],
@@ -29,7 +29,7 @@
   };
 
   OB.openPersonal = async function (ownerId) {
-    const user = OB.user(ownerId); if (!user) return;
+    let user = OB.user(ownerId); if (!user) return;
     let res; try { res = await OB.api('GET', `/api/users/${ownerId}/personal`); } catch (e) { OB.error(e); return; }
     let editing = false;
     const input = (key, label, type = 'text', extra = '') => `<div class="field ${extra}"><label>${label}</label><input class="input" type="${type}" data-pd="${key}" value="${OB.esc(res.data[key] || '')}" autocomplete="off"></div>`;
@@ -38,6 +38,7 @@
       ${res.viewer_ids ? `<div class="divider"></div><div class="field"><label>Кому ещё разрешено видеть эти данные</label>${OB.pickerHTML('personal-viewers', OB.userItems(OB.activeUsers().filter(u => u.id !== ownerId && u.role !== 'admin')), res.viewer_ids, { empty: 'Никому, кроме владельца и администраторов' })}</div><button class="btn btn-sm mt-8" data-pd-access>Сохранить доступ</button>` : ''}
       <div class="modal-foot modal-foot-inline"><button class="btn left" data-pd-copy>${OB.icon('copy', 15)} Скопировать</button><button class="btn" data-pd-file>${OB.icon('download', 15)} Сохранить в файл</button>${res.can_edit ? `<button class="btn btn-primary" data-pd-edit>${OB.icon('edit', 15)} Изменить</button>` : ''}</div>`;
     const editHTML = () => `<div class="form-grid">
+      ${OB.nameFieldsHTML(user, { display: false })}<div class="field"></div>
       ${input('birth_date', 'Дата рождения', 'date')}${input('birth_place', 'Место рождения')}
       ${input('passport_series', 'Серия паспорта')}${input('passport_number', 'Номер паспорта')}
       ${input('passport_issued_at', 'Когда выдан', 'date')}${input('passport_issued_by', 'Кем выдан')}
@@ -47,7 +48,7 @@
       <div class="field span-2"><label>Дети</label><div data-children>${(res.data.children || []).map(childRow).join('')}</div><button type="button" class="btn btn-sm" data-child-add style="align-self:flex-start">${OB.icon('plus', 14)} Добавить ребёнка</button></div></div>
       <div class="modal-foot modal-foot-inline"><button class="btn" data-pd-cancel>Отмена</button><button class="btn btn-primary" data-pd-save>${OB.icon('save', 15)} Сохранить</button></div>`;
     OB.openModal({
-      title: 'Личные данные', sub: [user.display_name, user.middle_name].filter(Boolean).join(' · '), size: 'lg', body: '<div data-pd-body></div>',
+      title: 'Личные данные', sub: user.display_name, size: 'lg', body: '<div data-pd-body></div>',
       onMount(el) {
         const body = el.querySelector('[data-pd-body]');
         const on = (sel, fn) => { const b = body.querySelector(sel); if (b) b.onclick = fn; };
@@ -63,7 +64,8 @@
           on('[data-pd-save]', async () => {
             const data = {}; body.querySelectorAll('[data-pd]').forEach(i => { data[i.dataset.pd] = i.value.trim() || null; });
             data.children = Array.from(body.querySelectorAll('[data-child]')).map(r => ({ name: r.querySelector('[data-child-name]').value.trim(), birth_date: r.querySelector('[data-child-date]').value || null }));
-            try { await OB.api('PUT', `/api/users/${ownerId}/personal`, data); await reload(); OB.success('Личные данные сохранены'); } catch (e) { OB.error(e); }
+            Object.assign(data, OB.readNames(body));
+            try { await OB.api('PUT', `/api/users/${ownerId}/personal`, data); await OB.refresh(); user = OB.user(ownerId); await reload(); OB.success('Личные данные сохранены'); } catch (e) { OB.error(e); }
           });
           bindChildren();
         }

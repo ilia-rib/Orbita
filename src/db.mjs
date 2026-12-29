@@ -243,6 +243,17 @@ const MIGRATIONS = [
      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, user_name TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL
    );
    CREATE INDEX idx_feedback_comments ON feedback_comments(feedback_id);`,
+  // 1.4.0: имя и фамилия, связи задач. depends: задача from_id ждёт задачу to_id.
+  // Прежнее отображаемое имя по полям не раскладываем: порядок имени и фамилии в нём неизвестен.
+  `ALTER TABLE users ADD COLUMN first_name TEXT NOT NULL DEFAULT '';
+   ALTER TABLE users ADD COLUMN last_name TEXT NOT NULL DEFAULT '';
+   CREATE TABLE task_links (
+     kind TEXT NOT NULL CHECK (kind IN ('relates','depends')),
+     from_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     to_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, created_at TEXT NOT NULL, PRIMARY KEY (kind, from_id, to_id)
+   );
+   CREATE INDEX idx_task_links_to ON task_links(to_id);
+   CREATE INDEX idx_tasks_parent ON tasks(parent_id);`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
@@ -355,7 +366,10 @@ export function archiveTasks(db, tasks, ts) {
   const users = new Map(db.all('SELECT id,display_name FROM users').map(u => [String(u.id), u.display_name]));
   const statuses = new Map(db.all('SELECT id,name FROM statuses').map(s => [String(s.id), s.name]));
   const names = (v) => parseJson(v, []).map(id => users.get(String(id)) ?? `#${id}`).join(', ');
-  const readable = (field, v) => (v == null ? null : field === 'assignee_ids' ? names(v) : field === 'status_id' ? statuses.get(v) ?? v : field === 'assignee_id' ? users.get(v) ?? v : v);
+  const linkNames = { relates: 'связана с', depends_on: 'зависит от', required_for: 'обязательна для', parent_of: 'родитель для', subtask_of: 'подзадача для' };
+  const taskKey = (id) => db.get('SELECT key FROM tasks WHERE id=?', id)?.key ?? `#${id}`;
+  const link = (v) => { const x = parseJson(v, {}); return `${linkNames[x.type] ?? x.type} ${taskKey(x.task_id)}`; };
+  const readable = (field, v) => (v == null ? null : field === 'link' ? link(v) : field === 'parent_id' ? taskKey(v) : field === 'assignee_ids' ? names(v) : field === 'status_id' ? statuses.get(v) ?? v : field === 'assignee_id' ? users.get(v) ?? v : v);
   for (const t of tasks) {
     const history = db.all('SELECT * FROM task_history WHERE task_id=? ORDER BY created_at DESC, id DESC', t.id).map(h => ({
       field: h.field, old_value: readable(h.field, h.old_value), new_value: readable(h.field, h.new_value), created_at: h.created_at,

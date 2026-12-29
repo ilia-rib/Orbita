@@ -7,8 +7,8 @@
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
   const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
-  // Разделы, которых не было до 1.3.0: в старых данных и снимках их нет.
-  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments'];
+  // Разделы, которых не было до 1.3.0 и 1.4.0: в старых данных и снимках их нет.
+  const NEW_LISTS = ['attachments', 'user_groups', 'group_members', 'project_groups', 'feedback', 'feedback_comments', 'task_links'];
   const COLLECTIONS = [
     { name: 'projects', entity: 'project', keys: PROJECT_KEYS },
     { name: 'tasks', entity: 'task', keys: TASK_KEYS },

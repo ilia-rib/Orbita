@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.3.0';
+  OB.VERSION = '1.4.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -151,6 +151,18 @@
   OB.assignees = (t) => OB.assigneeIds(t).map(OB.user).filter(Boolean);
   OB.isAssignee = (t, uid) => OB.assigneeIds(t).includes(Number(uid));
   OB.assigneeNames = (t) => OB.assignees(t).map(u => u.display_name).join(', ');
+  OB.LINK_TYPES = [{ value: 'relates', label: 'Связана с' }, { value: 'depends_on', label: 'Зависит от' }, { value: 'required_for', label: 'Обязательна для' }, { value: 'parent_of', label: 'Родитель для' }, { value: 'subtask_of', label: 'Подзадача для' }];
+  /** Связи задачи с её точки зрения: [{ type, task }]. Недоступные и удалённые задачи пропускаются. */
+  OB.taskLinks = function (t) {
+    const out = [], put = (type, id) => { const task = OB.task(id); if (task) out.push({ type, task }); };
+    for (const l of OB.state.task_links || []) {
+      if (l.from_id === t.id) put(l.kind === 'relates' ? 'relates' : 'depends_on', l.to_id);
+      else if (l.to_id === t.id) put(l.kind === 'relates' ? 'relates' : 'required_for', l.from_id);
+    }
+    for (const x of OB.state.tasks) if (x.parent_id === t.id) put('parent_of', x.id);
+    if (t.parent_id) put('subtask_of', t.parent_id);
+    return out;
+  };
   /** Значки исполнителей; при withName единственный исполнитель подписан именем. */
   OB.assigneesHTML = function (t, { withName = false, max = 3 } = {}) {
     const list = OB.assignees(t); if (!list.length) return '';
@@ -389,6 +401,7 @@
     if (field === 'tags') return 'Теги';
     if (field === 'position') return 'Позиция на доске';
     if (field === 'parent_id') return 'Родительская задача';
+    if (field === 'link') return 'Связь';
     if (field === 'archived') return 'Архив';
     if (field === 'created') return 'Создание';
     if (field === 'comment') return 'Комментарий';
@@ -406,6 +419,8 @@
     if (field === 'priority') return (OB.PRIORITIES[val] || {}).label || val;
     if (field === 'assignee_ids') { try { return JSON.parse(val).map(id => { const u = OB.user(id); return u ? u.display_name : id; }).join(', ') || '—'; } catch { return val; } }
     if (field === 'visibility') return val === 'restricted' ? 'только выбранные' : 'все участники проекта';
+    if (field === 'parent_id') { const t = OB.task(val); return t ? t.key : `#${val}`; }
+    if (field === 'link') { let l; try { l = JSON.parse(val); } catch { return val; } const t = OB.task(l.task_id), type = OB.LINK_TYPES.find(x => x.value === l.type); return `${type ? type.label.toLowerCase() : l.type} ${t ? `${t.key} · ${t.title}` : '(задача удалена или недоступна)'}`; }
     if (field === 'assignee_id') { const u = OB.user(val); return u ? u.display_name : val; }
     if (['start_date', 'due_date', 'planned_date', 'actual_date'].includes(field)) return OB.fmtDate(val, { year: true });
     if (field === 'estimate_minutes' || field === 'spent_minutes') return OB.fmtMinutes(val);

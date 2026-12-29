@@ -81,7 +81,7 @@ test('Задача: несколько исполнителей, файлы, о�
 
 test('Личные данные: ввод, возраст, текст, доступ коллеге', opts, async (t) => {
   const { login, admin, users, errors } = await open(t); const page = await login(users.anna.token); await page.go('dashboard');
-  await page.click('[data-open-profile]'); await page.shot('profile'); await page.fill('[data-p-middle]', 'Петровна'); await page.click('[data-p-save]'); await done(page);
+  await page.click('[data-open-profile]'); await page.shot('profile'); await page.fill('[data-name="middle_name"]', 'Петровна'); await page.click('[data-p-save]'); await done(page);
   await page.click('[data-open-profile]'); await page.click('[data-p-personal]'); const y = new Date().getFullYear();
   await page.fill('[data-pd="birth_date"]', `${y - 41}-01-01`); await page.fill('[data-pd="passport_series"]', '4510'); await page.fill('[data-pd="passport_number"]', '123456'); await page.selectOption('[data-pd="marital_status"]', 'married');
   await page.click('[data-child-add]'); await page.fill('[data-child-name]', 'Маша'); await page.fill('[data-child-date]', `${y - 5}-01-01`); assert.equal(await page.textContent('[data-child-age]'), '5 лет'); await page.shot('personal-edit'); await page.click('[data-pd-save]'); await done(page);

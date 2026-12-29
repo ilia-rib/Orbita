@@ -1,4 +1,4 @@
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 export const APP_NAME = 'Орбита';
 
 export const nowISO = () => new Date().toISOString();
@@ -52,6 +52,22 @@ export function requireString(value, label, { min = 1, max = 200 } = {}) {
   if (s.length < min) throw new HttpError(400, `Поле «${label}» обязательно`);
   if (s.length > max) throw new HttpError(400, `Поле «${label}» длиннее ${max} символов`);
   return s;
+}
+
+/**
+ * Имя, фамилия, отчество и отображаемое имя после правки b; u — прежние значения.
+ * Отображаемое имя по умолчанию — «Имя Фамилия». Пока его не меняли вручную, оно следует за этими полями.
+ */
+export function resolveNames(b, u = {}) {
+  const out = {};
+  for (const [key, label] of [['first_name', 'Имя'], ['last_name', 'Фамилия'], ['middle_name', 'Отчество']]) {
+    out[key] = b[key] !== undefined ? requireString(b[key], label, { min: 0, max: 80 }) : u[key] || '';
+  }
+  const auto = (x) => [x.first_name, x.last_name].filter(Boolean).join(' ');
+  let name = b.display_name !== undefined ? cleanString(b.display_name, 200) : u.display_name || '';
+  if (!name || (b.display_name === undefined && name === auto(u))) name = auto(out) || (b.display_name === undefined ? name : '');
+  out.display_name = requireString(name, 'Отображаемое имя', { max: 170 });
+  return out;
 }
 
 /** Небольшая картинка для значка. Клиент уменьшает её заранее; сервер принимает только готовый data URL. */

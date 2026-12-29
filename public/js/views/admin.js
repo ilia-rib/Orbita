@@ -7,7 +7,7 @@
     setup: 'Первичная настройка', login: 'Вход в систему', login_failed: 'Неудачная попытка входа', password_change: 'Смена пароля',
     user_create: 'Создание пользователя', user_update: 'Изменение пользователя', user_delete: 'Удаление пользователя', impersonate_start: 'Режим бога: вход', impersonate_end: 'Режим бога: выход', logout: 'Выход из системы', login_blocked: 'Вход заблокирован: перебор',
     department_create: 'Создание отдела', department_update: 'Изменение отдела', department_delete: 'Удаление отдела', department_member_add: 'В отдел добавлен сотрудник', department_member_remove: 'Из отдела исключён сотрудник',
-    project_create: 'Создание проекта', project_update: 'Изменение проекта', project_delete: 'Удаление проекта', project_member_add: 'Участник проекта', project_member_remove: 'Исключён из проекта',
+    project_create: 'Создание проекта', project_update: 'Изменение проекта', project_delete: 'Удаление проекта', project_key: 'Смена кода проекта', task_link_add: 'Связь задач', task_link_remove: 'Удаление связи задач', project_member_add: 'Участник проекта', project_member_remove: 'Исключён из проекта',
     project_group_add: 'Группа добавлена в проект', project_group_remove: 'Группа убрана из проекта', group_create: 'Создание группы', group_update: 'Изменение группы', group_delete: 'Удаление группы',
     profile_update: 'Изменение профиля', personal_view: 'Просмотр личных данных', personal_update: 'Изменение личных данных', personal_access: 'Доступ к личным данным', attachment_create: 'Добавлен файл', attachment_delete: 'Удалён файл',
     feedback_create: 'Новое обращение', feedback_update: 'Изменение обращения', feedback_done: 'Обращение выполнено', feedback_reopen: 'Обращение возвращено', feedback_delete: 'Удаление обращения', feedback_comment: 'Комментарий к обращению',
@@ -48,7 +48,7 @@
     const users = OB.state.users;
     body.innerHTML = `<div class="row between mb-12"><div><div class="section-title">Учётные записи</div><div class="muted small mt-4">Создавайте сотрудников, назначайте роли, сбрасывайте пароли и входите от имени пользователя для проверки его рабочего места.</div></div><button class="btn btn-primary" data-add-user>${OB.icon('plus', 15)} Новый пользователь</button></div>
       <div class="table-wrap"><div class="table-scroll"><table class="data-table"><thead><tr><th>Пользователь</th><th>Логин</th><th>Роль</th><th>Статус</th><th>Создан</th><th style="text-align:right">Действия</th></tr></thead><tbody>${users.map(u => `<tr>
-        <td><span class="row gap-8">${OB.avatar(u)}<div><div class="strong">${OB.esc([u.display_name, u.middle_name].filter(Boolean).join(' · '))}${u.id === OB.me().id ? ' <span class="badge badge-primary" style="font-size:9px;padding:1px 5px">это вы</span>' : ''}</div><div class="muted small">${OB.esc(u.email || '—')}</div></div></span></td>
+        <td><span class="row gap-8">${OB.avatar(u)}<div><div class="strong">${OB.esc(u.display_name)}${u.id === OB.me().id ? ' <span class="badge badge-primary" style="font-size:9px;padding:1px 5px">это вы</span>' : ''}</div><div class="muted small">${OB.esc(u.email || '—')}</div></div></span></td>
         <td><code style="font-size:11.5px">@${OB.esc(u.username)}</code></td>
         <td><span class="badge ${u.role === 'admin' ? 'badge-primary' : u.role === 'manager' ? 'badge-teal' : 'badge-neutral'}">${OB.roleLabel(u.role)}</span></td>
         <td><span class="badge ${u.active ? 'badge-success' : 'badge-neutral'}"><span class="dot"></span>${u.active ? 'Активен' : 'Отключён'}</span></td>
@@ -110,8 +110,7 @@
       title: u ? 'Изменить пользователя' : 'Новый пользователь', size: 'lg', sub: u ? `@${u.username}` : 'Пользователь сможет входить на локальный сервер со своих устройств',
       body: `<div class="form-grid">
         <div class="field"><label>Логин <span class="req">*</span></label><input class="input" data-u-username value="${OB.esc(u ? u.username : '')}" placeholder="ivanov" maxlength="40" ${u ? '' : 'autocomplete="off"'}><span class="hint">Латинские буквы, цифры, точка, дефис, подчёркивание.</span></div>
-        <div class="field"><label>Отображаемое имя <span class="req">*</span></label><input class="input" data-u-name value="${OB.esc(u ? u.display_name : '')}" placeholder="Иван Иванов" maxlength="80"></div>
-        <div class="field"><label>Отчество</label><input class="input" data-u-middle value="${OB.esc(u ? u.middle_name || '' : '')}" placeholder="Иванович" maxlength="80"></div>
+        ${OB.nameFieldsHTML(u)}
         <div class="field"><label>Роль</label><select class="select" data-u-role>${OB.optionsHTML([{ value: 'reader', label: 'Читатель — только просмотр там, куда добавлен' }, { value: 'member', label: 'Сотрудник — задачи в своих проектах' }, { value: 'manager', label: 'Руководитель — создаёт проекты и управляет ими' }, { value: 'admin', label: 'Администратор — режим бога' }], u ? u.role : 'member')}</select></div>
         <div class="field"><label>Email (необязательно)</label><input class="input" type="email" data-u-email value="${OB.esc(u ? u.email : '')}" placeholder="name@company.local"></div>
         <div class="field"><label>${u ? 'Новый пароль (оставьте пустым, чтобы не менять)' : 'Пароль'} ${u ? '' : '<span class="req">*</span>'}</label><input class="input" type="password" data-u-password autocomplete="new-password" placeholder="Не менее 8 символов"><span class="hint">${u ? 'После сброса пароля все сеансы пользователя будут завершены.' : 'Минимум 8 символов. Пароль хранится только в виде scrypt-хэша.'}</span></div>
@@ -121,11 +120,11 @@
         </div>
         <div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)">${u && u.id !== OB.me().id ? `<button class="btn btn-danger-soft left" data-u-delete>${OB.icon('trash', 14)} Удалить пользователя</button>` : ''}<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-u-save>${OB.icon('save', 15)} Сохранить</button></div>`,
       onMount(el, close) {
-        OB.bindAvatarField(el);
+        OB.bindAvatarField(el); OB.bindNames(el);
         el.querySelector('[data-u-save]').onclick = async () => {
-          const username = el.querySelector('[data-u-username]').value.trim().toLowerCase(); const display_name = el.querySelector('[data-u-name]').value.trim(); const password = el.querySelector('[data-u-password]').value;
-          if (!display_name) { OB.toast('Укажите отображаемое имя', 'error'); return; }
-          const body = { username, display_name, role: el.querySelector('[data-u-role]').value, email: el.querySelector('[data-u-email]').value.trim(), color: OB.readPalette(el, 'user-color'), avatar: OB.readAvatar(el), middle_name: el.querySelector('[data-u-middle]').value.trim(), personal_viewer: el.querySelector('[data-u-personal]').checked, active: el.querySelector('[data-u-active]').checked };
+          const username = el.querySelector('[data-u-username]').value.trim().toLowerCase(); const names = OB.readNames(el); const password = el.querySelector('[data-u-password]').value;
+          if (!names.display_name && !names.first_name && !names.last_name) { OB.toast('Укажите имя и фамилию или отображаемое имя', 'error'); return; }
+          const body = { username, ...names, role: el.querySelector('[data-u-role]').value, email: el.querySelector('[data-u-email]').value.trim(), color: OB.readPalette(el, 'user-color'), avatar: OB.readAvatar(el), personal_viewer: el.querySelector('[data-u-personal]').checked, active: el.querySelector('[data-u-active]').checked };
           if (password) body.password = password;
           try { if (u) await OB.api('PATCH', '/api/users/' + u.id, body); else await OB.api('POST', '/api/users', body); await OB.refresh(); close(); OB.success(u ? 'Пользователь обновлён' : 'Пользователь создан'); render(root); } catch (e) { OB.error(e); }
         };

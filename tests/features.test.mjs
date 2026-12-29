@@ -235,7 +235,7 @@ test('Обновление папки: новые файлы на месте, д
   fs.writeFileSync(path.join(old, 'Орбита.bat'), `node server.mjs --port ${new URL(srv.localUrl).port}`);
   let r = await run(old); assert.equal(r.code, 1); assert.match(r.out, /сейчас запущена/); assert.ok(fs.existsSync(path.join(old, 'src', 'old.mjs')));
   fs.writeFileSync(path.join(old, 'Орбита.bat'), 'node server.mjs --port 1');
-  r = await run(`"${old}"`); assert.equal(r.code, 0, r.out); assert.match(r.out, /1\.0\.0 → 1\.3\.0/);
+  r = await run(`"${old}"`); assert.equal(r.code, 0, r.out); assert.match(r.out, /1\.0\.0 → \d+\.\d+\.\d+/);
   assert.equal(fs.readFileSync(path.join(old, 'data', 'orbita.db'), 'utf8'), 'база'); assert.match(fs.readFileSync(path.join(old, 'Орбита.bat'), 'utf8'), /--port 1/);
   assert.ok(!fs.existsSync(path.join(old, 'src', 'old.mjs')) && fs.existsSync(path.join(old, 'src', 'feedback.mjs')) && !fs.existsSync(path.join(old, '.update')));
   assert.equal((await run(root)).code, 1); assert.equal((await run(os.tmpdir())).code, 1);

@@ -196,7 +196,7 @@
         const depts = admin ? OB.state.departments : OB.state.departments.filter(d => d.id === p.department_id);
         return `<div class="form-grid">
           <div class="field"><label>Название <span class="req">*</span></label><input class="input" data-f="name" value="${OB.esc(p.name)}" maxlength="160"></div>
-          <div class="field"><label>Код проекта</label><input class="input" value="${OB.esc(p.key)}" disabled><span class="hint">Код неизменяем: на него ссылаются ключи задач.</span></div>
+          <div class="field"><label>Код проекта</label><input class="input" ${admin ? 'data-f="key"' : 'disabled'} value="${OB.esc(p.key)}" maxlength="12" style="text-transform:uppercase"><span class="hint">${admin ? `Вместе с кодом изменятся ключи всех задач: ${OB.esc(p.key)}-1 и далее. Номера сохранятся.` : 'Код меняет администратор на компьютере.'}</span></div>
           <div class="field span-2"><label>Описание</label><textarea class="textarea" data-f="description" rows="4">${OB.esc(p.description || '')}</textarea></div>
           <div class="field"><label>Отдел</label><select class="select" data-f="department_id" ${admin ? '' : 'disabled'}>${OB.optionsHTML(depts.map(d => ({ value: d.id, label: d.name })), p.department_id)}</select></div>
           <div class="field"><label>Руководитель проекта</label><select class="select" data-f="lead_id">${leadOptions(p.lead_id)}</select></div>
@@ -251,6 +251,12 @@
         OB.bindAvatarField(body);
         body.querySelector('[data-main-save]').onclick = async () => {
           const patch = { name: setMainValue(null, 'name'), description: setMainValue(null, 'description'), lead_id: setMainValue(null, 'lead_id') ? Number(setMainValue(null, 'lead_id')) : null, start_date: setMainValue(null, 'start_date') || null, end_date: setMainValue(null, 'end_date') || null, color: OB.readPalette(body, 'project-color'), avatar: OB.readAvatar(body), archived: setMainValue(null, 'archived') };
+          const key = (setMainValue(null, 'key') || '').trim().toUpperCase();
+          if (OB.isAdmin() && key !== p.key) {
+            if (!key) { OB.toast('Укажите код проекта', 'error'); return; }
+            if (!await OB.confirm({ title: 'Изменить код проекта?', html: `Ключи всех задач изменятся: <b>${OB.esc(p.key)}-1</b> станет <b>${OB.esc(key)}-1</b>. Прежние ключи в текстах задач, комментариях и документах останутся как были.`, confirmText: 'Изменить код', danger: false })) return;
+            patch.key = key;
+          }
           const deptSel = body.querySelector('[data-f="department_id"]'); if (deptSel && !deptSel.disabled) patch.department_id = Number(deptSel.value);
           try { await OB.api('PATCH', '/api/projects/' + p.id, patch); await OB.refresh(); OB.success('Настройки проекта сохранены'); rerenderAll(); draw(); } catch (e) { OB.error(e); }
         };

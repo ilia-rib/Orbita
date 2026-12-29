@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // node.exe идёт первым: пока сервер работает, Windows не даст его заменить, и остальные файлы останутся прежними.
-const ITEMS = ['node.exe', 'src', 'public', 'docs', 'mobile', 'scripts', 'server.mjs', 'README.md', 'LICENSE', 'Обновить.bat', 'Орбита.bat'];
+const ITEMS = ['node.exe', 'src', 'public', 'docs', 'mobile', 'scripts', 'server.mjs', 'README.md', 'LICENSE', 'Обновить.bat', 'update.bat', 'Орбита.bat'];
 const versionOf = (dir) => { try { return fs.readFileSync(path.join(dir, 'src', 'util.mjs'), 'utf8').match(/VERSION = '([^']+)'/)[1]; } catch { return null; } };
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 

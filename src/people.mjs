@@ -1,5 +1,5 @@
 // Собственный профиль, личные данные сотрудников и группы пользователей.
-import { nowISO, cleanString, requireString, optionalDate, optionalAvatar, idList, parseJson, HttpError } from './util.mjs';
+import { nowISO, cleanString, requireString, optionalDate, optionalAvatar, idList, parseJson, resolveNames, HttpError } from './util.mjs';
 import { sanitizeColor, parseId, getUserRow } from './api.mjs';
 import { canViewPersonal, isAdmin, requireAdmin } from './auth.mjs';
 import { audit } from './db.mjs';
@@ -24,10 +24,14 @@ function sanitizePersonal(b) {
 }
 
 export function registerPeople({ add }, { db }) {
+  const saveNames = (b, u) => {
+    const n = resolveNames(b, u);
+    db.run('UPDATE users SET display_name=?,first_name=?,last_name=?,middle_name=?,updated_at=? WHERE id=?', n.display_name, n.first_name, n.last_name, n.middle_name, nowISO(), u.id);
+  };
   add('PATCH', '/api/me', (ctx) => {
     const u = getUserRow(db, ctx.user.id), b = ctx.body;
-    db.run('UPDATE users SET middle_name=?,color=?,avatar=?,updated_at=? WHERE id=?',
-      b.middle_name !== undefined ? cleanString(b.middle_name, 80) : u.middle_name,
+    saveNames(b, u);
+    db.run('UPDATE users SET color=?,avatar=?,updated_at=? WHERE id=?',
       b.color !== undefined ? sanitizeColor(b.color, u.color) : u.color,
       b.avatar !== undefined ? optionalAvatar(b.avatar) : u.avatar, nowISO(), u.id);
     audit(db, u.id, 'profile_update', 'user', u.id, `Изменено: ${Object.keys(b).join(', ')}`);
@@ -48,7 +52,8 @@ export function registerPeople({ add }, { db }) {
   add('PUT', '/api/users/:id/personal', (ctx) => {
     const owner = getUserRow(db, ctx.params.id);
     if (owner.id !== ctx.user.id && !isAdmin(ctx.user)) throw new HttpError(403, 'Изменять личные данные могут их владелец и администратор');
-    const data = sanitizePersonal(ctx.body);
+    const data = sanitizePersonal(ctx.body), { first_name, last_name, middle_name } = ctx.body;
+    saveNames({ first_name: first_name ?? undefined, last_name: last_name ?? undefined, middle_name: middle_name ?? undefined }, owner);
     db.run('INSERT INTO user_personal (user_id,data,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at',
       owner.id, JSON.stringify(data), nowISO());
     // Сами значения в журнал не пишутся.
