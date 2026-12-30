@@ -15,7 +15,7 @@
         <div class="grow"><h3>${OB.esc(p.name)}</h3><div class="dept">${OB.esc(dept ? dept.name : 'Без отдела')}${p.archived ? ' · в архиве' : ''}</div></div>
         ${OB.canEditProject(p.id) ? `<button class="icon-btn" data-project-settings="${p.id}" title="Настройки проекта" aria-label="Настройки проекта">${OB.icon('settings', 17)}</button>` : ''}
       </div>
-      <div class="desc">${OB.esc(p.description || 'Описание проекта пока не заполнено.')}</div>
+      <div class="desc">${OB.esc(OB.briefText(p.description) || 'Описание проекта пока не заполнено.')}</div>
       <div class="progress-row"><div class="progress"><span style="width:${c.pct}%"></span></div><span class="strong">${c.pct}%</span><span>${c.done} из ${c.total}</span></div>
       <div class="foot"><div class="meta">${OB.icon('users', 14)} ${members} ${OB.plural(members, 'участник', 'участника', 'участников')} ${p.end_date ? `· до ${OB.fmtDate(p.end_date, { short: true })}` : ''}</div>
         <div class="avatar-stack">${OB.projectMembers(p.id).slice(0, 4).map(m => OB.avatar(m.user, 'sm')).join('') || ''}</div></div>
@@ -77,7 +77,7 @@
     const c = projectCounts(p.id); const dept = OB.dept(p.department_id); const lead = OB.user(p.lead_id); const members = OB.projectMembers(p.id);
     const ref = OB.openModal({
       title: p.name, sub: `${p.key} · ${dept ? dept.name : 'Без отдела'}`, size: 'lg',
-      body: `<div class="row top gap-16 mb-16">${OB.projectIcon(p, 'width:52px;height:52px;border-radius:15px;font-size:15px')}<div class="grow"><div style="font-size:13px;line-height:1.6;white-space:pre-wrap">${OB.esc(p.description || 'Описание проекта пока не заполнено.')}</div></div></div>
+      body: `<div class="row top gap-16 mb-16">${OB.projectIcon(p, 'width:52px;height:52px;border-radius:15px;font-size:15px')}<div class="grow"><div style="font-size:13px;line-height:1.6;white-space:pre-wrap" data-project-desc>${OB.richText(p.description || 'Описание проекта пока не заполнено.')}</div></div></div>
         <div class="project-stats"><div class="stat-tile"><div class="lbl">Всего задач</div><div class="val">${c.total}</div></div><div class="stat-tile"><div class="lbl">В работе</div><div class="val">${c.active}</div></div><div class="stat-tile"><div class="lbl">Выполнено</div><div class="val">${c.done}</div></div><div class="stat-tile"><div class="lbl">Готовность</div><div class="val">${c.pct}%</div></div></div>
         <div class="row wrap gap-16" style="font-size:12.5px;color:var(--muted)">${lead ? `<span class="row gap-6">${OB.avatar(lead, 'sm')} Руководитель: <b style="color:var(--ink-2)">${OB.esc(lead.display_name)}</b></span>` : ''}${p.start_date || p.end_date ? `<span>${OB.icon('calendar', 14)} ${p.start_date ? OB.fmtDate(p.start_date, { year: true }) : '…'} — ${p.end_date ? OB.fmtDate(p.end_date, { year: true }) : '…'}</span>` : ''}<span>${OB.icon('users', 14)} ${members.length} ${OB.plural(members.length, 'участник', 'участника', 'участников')}</span></div>
         <div class="divider"></div><div class="row between"><div class="chips-row">${members.slice(0, 8).map(m => OB.avatar(m.user, 'sm')).join('')}${members.length > 8 ? `<span class="muted small">+${members.length - 8}</span>` : ''}</div><span class="badge ${p.archived ? 'badge-neutral' : 'badge-success'}">${p.archived ? 'В архиве' : 'Активен'}</span></div>
@@ -118,7 +118,7 @@
         </div><div class="modal-foot" style="padding:16px 0 0;margin-top:16px;border-top:1px solid var(--line)"><button type="button" class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" type="submit">${OB.icon('plus', 15)} Создать проект</button></div></form>`,
       onMount(el, close) {
         const form = el.querySelector('form');
-        OB.bindAvatarField(form);
+        OB.bindAvatarField(form); OB.bindLinkBar(form.elements.description);
         form.elements.template_id.onchange = (e) => form.querySelector('[data-copy-members]').classList.toggle('hidden', !e.target.value);
         form.onsubmit = async (e) => {
           e.preventDefault(); const fd = new FormData(form);
@@ -251,7 +251,7 @@
     function bindTab(p) {
       const body = ref.dialog.querySelector('[data-role="settings-body"]');
       if (tab === 'main') {
-        OB.bindAvatarField(body);
+        OB.bindAvatarField(body); OB.bindLinkBar(body.querySelector('[data-f="description"]'));
         body.querySelector('[data-main-save]').onclick = async () => {
           const patch = { name: setMainValue(null, 'name'), description: setMainValue(null, 'description'), lead_id: setMainValue(null, 'lead_id') ? Number(setMainValue(null, 'lead_id')) : null, start_date: setMainValue(null, 'start_date') || null, end_date: setMainValue(null, 'end_date') || null, color: OB.readPalette(body, 'project-color'), avatar: OB.readAvatar(body), archived: setMainValue(null, 'archived') };
           const key = (setMainValue(null, 'key') || '').trim().toUpperCase();

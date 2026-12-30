@@ -327,6 +327,21 @@ const MIGRATIONS = [
    ALTER TABLE notifications_new RENAME TO notifications;
    CREATE INDEX idx_notifications_user ON notifications(user_id, id);
    CREATE INDEX idx_notifications_task ON notifications(task_id);`,
+  // 1.7.0: двухфакторная защита, личные настройки, отметка о показе на диаграмме Ганта, журнал и итоги табеля.
+  `ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE users ADD COLUMN totp_secret BLOB;
+   ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE users ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}';
+   CREATE TABLE recovery_codes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, hash TEXT NOT NULL, PRIMARY KEY (user_id, hash));
+   ALTER TABLE tasks ADD COLUMN show_gantt INTEGER NOT NULL DEFAULT 1;
+   ALTER TABLE timesheet_statuses ADD COLUMN total INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE timesheet_log (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, actor_name TEXT NOT NULL DEFAULT '', admin_name TEXT NOT NULL DEFAULT '', action TEXT NOT NULL,
+     user_id INTEGER, user_name TEXT NOT NULL DEFAULT '', date_from TEXT, date_to TEXT, details TEXT NOT NULL DEFAULT ''
+   );
+   CREATE INDEX idx_timesheet_log_dates ON timesheet_log(date_from, date_to);
+   INSERT INTO timesheet_log (created_at,actor_name,admin_name,action,details)
+     SELECT created_at, COALESCE(user_name,''), COALESCE(acting_admin_name,''), replace(action,'timesheet_',''), COALESCE(details,'') FROM audit_log WHERE entity='timesheet' ORDER BY id;`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
@@ -414,7 +429,7 @@ export function createProjectScaffold(db, { departmentId, key, name, description
 
 /** Администратор, который выполняет текущий запрос от имени другого пользователя: { adminId }. */
 export const actorContext = new AsyncLocalStorage();
-function actingAdmin(db) {
+export function actingAdmin(db) {
   const id = actorContext.getStore()?.adminId;
   return id ? [id, db.get('SELECT display_name FROM users WHERE id=?', id)?.display_name || `#${id}`] : [null, null];
 }

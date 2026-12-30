@@ -3,7 +3,7 @@
   const OB = window.Orbita;
   const KEY = 'orbita_offline_v1';
   const FORMAT = 'orbita-usb-sync', VERSION = 1;
-  const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_ids', 'control_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
+  const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_ids', 'control_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived', 'show_gantt'];
   const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
   const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
   const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
@@ -38,15 +38,16 @@
   function upgradeState(st) {
     for (const k of NEW_LISTS) if (!Array.isArray(st[k])) st[k] = [];
     if (st.notices.length) { st.notifications = st.notifications.concat(st.notices).sort((a, b) => b.id - a.id); st.notices = []; }
-    for (const t of st.tasks) withAssignees(t);
+    for (const t of st.tasks) { withAssignees(t); if (t.show_gantt === undefined) t.show_gantt = 1; }
+    if (st.wiki_url === undefined) st.wiki_url = '';
     for (const p of st.projects) if (p.avatar === undefined) p.avatar = '';
   }
   function upgradeData(data) {
     upgradeState(data.state);
     if (!data.base) return;
-    for (const t of Object.values(data.base.tasks || {})) withAssignees(t);
+    for (const t of Object.values(data.base.tasks || {})) { withAssignees(t); if (t.show_gantt == null) t.show_gantt = 1; }
     if (!data.base.projects) data.base.projects = Object.fromEntries(data.state.projects.map(p => [p.id, pick(p, PROJECT_KEYS)]));
-    for (const e of data.exports || []) for (const x of e.changes.tasks || []) { withAssignees(x.values); withAssignees(x.base); }
+    for (const e of data.exports || []) for (const x of e.changes.tasks || []) for (const v of [x.values, x.base]) { withAssignees(v); if (v && v.show_gantt == null) v.show_gantt = 1; }
   }
   // crypto.randomUUID недоступен на страницах content://, поэтому есть запасной вариант.
   function uuid() {
@@ -243,7 +244,7 @@
       const prevLocal = db && db.state ? { dashboards: db.state.dashboards || [], reports: db.state.reports || [] } : { dashboards: [], reports: [] };
       const newState = clone({
         server: { name: 'Орбита', version: OB.VERSION, now: now(), offline: true },
-        me: { ...me, impersonated_by: null },
+        me: { ...me, impersonated_by: null, prefs: { ...d.settings?.prefs, ...(sameOwner ? prev.prefs : {}) } }, wiki_url: d.settings?.wiki_url || '',
         users: d.users || [], departments: d.departments || [], department_members: d.department_members || [],
         projects: d.projects || [], project_members: d.project_members || [], statuses: d.statuses || [], fields: d.fields || [],
         tasks: d.tasks || [], comments: d.comments || [], history: d.history || [], boards: d.boards || [], sprints: d.sprints || [],
@@ -253,6 +254,7 @@
       upgradeState(newState);
       const oldNext = db ? (db.nextLocalId || 0) : 0;
       const next = { format: FORMAT, version: VERSION, identity: { userId: Number(pkg.userId), username: pkg.username || me.username, deviceId: pkg.deviceId || 'android', serverId: pkg.serverId || null, serverCursor: Number(pkg.serverCursor) || 0, importedAt: now() }, state: newState, lastExportAt: null, lastResult: pkg.result || null, nextLocalId: oldNext, deleted: emptyDeleted(), exports: [], clientIdsUpgraded: true };
+      if (sameOwner) next.prefs = prev.prefs;
       next.base = makeBase(newState);
       const report = sameOwner && !discard ? carryOver(prev, next, pkg) : { kept: 0, dropped: [] };
       db = next; state = newState;
@@ -391,7 +393,7 @@
       start_date: body.start_date || null, due_date: body.due_date || null, planned_date: body.planned_date || null, actual_date: (full && body.actual_date) || (done ? today() : null),
       assigned_at: assignees.length ? ts : null, completed_at: done ? ts : null, estimate_minutes: Number(body.estimate_minutes) || 0, spent_minutes: Number(body.spent_minutes) || 0,
       tags: Array.isArray(body.tags) ? body.tags : String(body.tags || '').split(',').map(x => x.trim()).filter(Boolean), type: body.type || 'task', custom: withDefaults(pid, cleanCustomForTask(pid, body.custom)),
-      position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === target.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, created_at: ts, updated_at: ts,
+      position: Math.max(0, ...state.tasks.filter(t => t.project_id === pid && t.status_id === target.id).map(t => Number(t.position) || 0)) + 1024, parent_id: null, archived: 0, show_gantt: body.show_gantt === undefined || body.show_gantt ? 1 : 0, created_at: ts, updated_at: ts,
       auto_elapsed_minutes: null,
     };
     refreshTaskAuto(task);
@@ -430,6 +432,7 @@
     if (b.spent_minutes !== undefined) set('spent_minutes', Number(b.spent_minutes) || 0);
     if (b.position !== undefined && Number.isFinite(Number(b.position))) set('position', Number(b.position));
     if (b.archived !== undefined) set('archived', b.archived ? 1 : 0);
+    if (b.show_gantt !== undefined) set('show_gantt', b.show_gantt ? 1 : 0);
     if (b.tags !== undefined) set('tags', Array.isArray(b.tags) ? b.tags : String(b.tags).split(',').map(x => x.trim()).filter(Boolean));
     if (b.custom !== undefined) { const current = { ...(t.custom || {}) }; const changes = cleanCustomForTask(t.project_id, b.custom); for (const [k, v] of Object.entries(changes)) { if (norm(current[k]) !== norm(v)) { historyPush(id, 'custom.' + k, current[k], v); current[k] = v; } } t.custom = current; }
     refreshTaskAuto(t); t.updated_at = ts; save(); return { ok: true, review };
@@ -496,6 +499,7 @@
       if (result === undefined) throw err('Это действие недоступно в автономном режиме Android. Управляйте пользователями, проектами, полями и статусами на компьютере с основной базой.', 403);
     } else if (m === 'PATCH') {
       result = route(/^\/api\/tasks\/(-?\d+)$/, id => patchTask(Number(id), body || {}));
+      if (path === '/api/me/prefs') { db.prefs = { ...db.prefs, ...body }; state.me.prefs = { ...state.me.prefs, ...body }; save(); result = { ok: true, prefs: state.me.prefs }; }
       if (result === undefined) result = route(/^\/api\/projects\/(\d+)$/, id => patchProject(Number(id), body || {}));
       if (result === undefined) result = route(/^\/api\/feedback\/(-?\d+)$/, id => { const f = state.feedback[localIndex(state.feedback, Number(id))]; for (const k of ['kind', 'priority', 'title', 'body']) if (body[k] !== undefined) f[k] = body[k]; save(); return { ok: true }; });
       if (result === undefined) result = route(/^\/api\/notes\/(-?\d+)$/, id => patchNote(Number(id), body || {}));

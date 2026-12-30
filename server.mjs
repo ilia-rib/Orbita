@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -12,13 +13,15 @@ import { registerFeedback } from './src/feedback.mjs';
 import { registerLinks } from './src/links.mjs';
 import { registerTopics, remindTopics } from './src/topics.mjs';
 import { registerTimesheet } from './src/timesheet.mjs';
+import { createCertificates, createFront, moveToHttps, parseHosts, registerTls, serveRoot } from './src/tls.mjs';
+import { clearTotp, registerTwoFactor } from './src/twofactor.mjs';
 import { registerSync } from './src/sync.mjs';
 import { registerWorkflow } from './src/workflow.mjs';
 import { createDesktopWatch } from './src/desktop.mjs';
 import { revokeStaleDesks } from './src/auth.mjs';
 import { VERSION, APP_NAME } from './src/util.mjs';
 import { createLogger } from './src/log.mjs';
-import { audit, pruneAudit, SCHEMA_VERSION } from './src/db.mjs';
+import { audit, getMeta, pruneAudit, SCHEMA_VERSION } from './src/db.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,6 +43,11 @@ function parseArgs(argv) {
     else if (a === '--port' || a === '-p') out.port = Number(argv[++i]);
     else if (a === '--host') out.host = argv[++i];
     else if (a === '--data-dir') out.dataDir = argv[++i];
+    else if (a === '--tls') out.tls = argv[++i];
+    else if (a === '--cert') out.cert = argv[++i];
+    else if (a === '--key') out.key = argv[++i];
+    else if (a === '--hosts') out.hosts = argv[++i];
+    else if (a === '--reset-2fa') out.resetTotp = argv[++i] || '';
     else if (a === '--help' || a === '-h') out.help = true;
   }
   return out;
@@ -68,6 +76,12 @@ export async function startServer(options = {}) {
   let db;
   try { db = new DB(path.join(dataDir, 'orbita.db')); }
   catch (e) { log.error('server', 'Не удалось открыть базу', {}, e); throw e; }
+  const env = process.env;
+  let certificates;
+  try {
+    const given = parseHosts(options.hosts ?? env.ORBITA_HOSTS);
+    certificates = createCertificates({ dir: path.join(dataDir, 'tls'), mode: options.tls || env.ORBITA_TLS || 'auto', cert: options.cert || env.ORBITA_CERT, key: options.key || env.ORBITA_KEY, extra: () => [...given, ...parseHosts(getMeta(db, 'tls_hosts', ''))], log });
+  } catch (e) { log.error('tls', 'Не удалось подготовить сертификат', {}, e); db.close(); throw e; }
   const host = options.host ?? '0.0.0.0';
   let port = options.port ?? 4380;
   // Слежение за сеансами Windows; options.desktop подменяет его в тестах.
@@ -80,11 +94,13 @@ export async function startServer(options = {}) {
       log.info('desktop', 'Входы администратора завершены: сменился сеанс Windows', { count: ended.length });
     },
   }) : null;
-  const api = createApi({ db, dataDir, port, host, log, desktop });
-  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerWorkflow, registerTopics, registerTimesheet, registerSync]) register(api, { db });
+  const api = createApi({ db, dataDir, tlsMode: certificates.mode, port, host, log, desktop });
+  for (const register of [registerPeople, registerFiles, registerFeedback, registerLinks, registerWorkflow, registerTopics, registerTimesheet, registerTwoFactor, registerTls, registerSync]) register(api, { db, certificates });
 
-  const server = http.createServer(async (req, res) => {
+  const secured = certificates.mode !== 'off';
+  const onRequest = async (req, res) => {
     try {
+      if (serveRoot(req, res, certificates.caPem) || (secured && moveToHttps(req, res))) return;
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       if (url.pathname.startsWith('/api/')) {
         await api.handle(req, res, url);
@@ -130,7 +146,9 @@ export async function startServer(options = {}) {
       if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
       if (!res.writableEnded) res.end('Internal Server Error');
     }
-  });
+  };
+  let server = http.createServer(onRequest);
+  if (secured) { const secure = https.createServer(certificates.options(), onRequest); certificates.attach(secure); server = createFront(server, secure); }
 
   const listen = () => new Promise((resolve, reject) => {
     const onError = (err) => { server.off('listening', onListening); reject(err); };
@@ -145,12 +163,13 @@ export async function startServer(options = {}) {
     try { await listen(); break; } catch (err) {
       if (err.code === 'EADDRINUSE' && port < lastPort) { port++; continue; }
       log.error('server', 'Не удалось занять порт', { host, port }, err);
-      desktop?.close(); db.close(); throw err;
+      desktop?.close(); certificates.close?.(); db.close(); throw err;
     }
   }
   const actualPort = server.address().port;
-  const localUrl = `http://127.0.0.1:${actualPort}`;
-  const lanUrls = host === '0.0.0.0' || host === '::' ? networkAddresses().map(ip => `http://${ip}:${actualPort}`) : [`http://${host}:${actualPort}`];
+  // На самом компьютере с сервером достаточно HTTP: запросы не выходят в сеть, и предупреждения о сертификате нет.
+  const localUrl = `http://127.0.0.1:${actualPort}`, scheme = secured ? 'https' : 'http';
+  const lanUrls = host === '0.0.0.0' || host === '::' ? networkAddresses().map(ip => `${scheme}://${ip}:${actualPort}`) : [`${scheme}://${host}:${actualPort}`];
   if (log.markRunning()) log.warn('server', 'Прошлый запуск завершился аварийно: процесс был убит или пропало питание');
   if (db.migratedFrom) log.info('server', 'Схема базы обновлена', { from: db.migratedFrom.schema, to: SCHEMA_VERSION, backup: db.migratedFrom.backup });
   log.info('server', 'Сервер запущен', { version: VERSION, node: process.version, platform: process.platform, host, port: actualPort, data: dataDir });
@@ -165,12 +184,13 @@ export async function startServer(options = {}) {
   const remindTimer = setInterval(remind, 3600 * 1000); remindTimer.unref();
   const pruneTimer = setInterval(prune, 24 * 3600 * 1000); pruneTimer.unref();
   return {
-    log, server, db, api, port: actualPort, host, dataDir, localUrl, lanUrls,
+    log, server, db, api, certificates, port: actualPort, host, dataDir, localUrl, lanUrls,
     async close() {
-      clearInterval(pruneTimer); clearInterval(remindTimer);
+      clearInterval(pruneTimer); clearInterval(remindTimer); certificates.close?.();
       desktop?.close();
       // Незавершённые соединения не должны задерживать остановку: при закрытии окна Windows даёт несколько секунд.
       const force = setTimeout(() => server.closeAllConnections(), 2000);
+      server.closeIdleConnections();
       await new Promise(resolve => server.close(resolve));
       clearTimeout(force);
       db.close();
@@ -204,17 +224,29 @@ if (isMain) {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log(`${APP_NAME} ${VERSION} — офлайн-таск-менеджер для локальной сети.
-Использование: node server.mjs [--port 4380] [--host 0.0.0.0] [--data-dir ./data] [--open|--no-open]`);
+Использование: node server.mjs [--port 4380] [--host 0.0.0.0] [--data-dir ./data] [--open|--no-open]
+  --tls auto|files|off   auto — собственный сертификат (по умолчанию), files — из файлов --cert и --key, off — без шифрования
+  --hosts имя1,имя2      дополнительные имена сервера для сертификата
+  --reset-2fa ЛОГИН      выключить двухфакторную защиту, если потеряны телефон и коды восстановления`);
     process.exit(0);
+  }
+  if (args.resetTotp !== undefined) {
+    const file = path.join(resolveDataDir(args.dataDir), 'orbita.db');
+    if (!fs.existsSync(file)) { console.error(`База не найдена: ${file}`); process.exit(1); }
+    const db = new DB(file), user = db.get('SELECT * FROM users WHERE username=?', args.resetTotp.trim().toLowerCase());
+    if (user) { clearTotp(db, user.id); audit(db, null, 'totp_off', 'user', user.id, `${user.username}: сброшено на компьютере с сервером`); }
+    db.close(); console.log(user ? `Двухфакторная защита выключена: ${user.username}` : `Пользователь не найден: ${args.resetTotp}`); process.exit(user ? 0 : 1);
   }
   if (args.port !== undefined && !(Number.isInteger(args.port) && args.port >= 0 && args.port <= 65535)) {
     console.error('Некорректный порт: укажите число от 0 до 65535.');
     process.exit(1);
   }
-  startServer({ port: args.port, host: args.host, dataDir: args.dataDir }).then((srv) => {
+  startServer({ port: args.port, host: args.host, dataDir: args.dataDir, tls: args.tls, cert: args.cert, key: args.key, hosts: args.hosts }).then((srv) => {
     console.log(`\n  ${APP_NAME} ${VERSION} — офлайн-таск-менеджер`);
     console.log(`  Локальный адрес: ${srv.localUrl}`);
     for (const u of srv.lanUrls) console.log(`  Для компьютеров и Android в локальной сети: ${u}`);
+    if (srv.certificates.caPem && srv.lanUrls.length) console.log(`  Сертификат для рабочих мест: ${srv.lanUrls[0].replace('https:', 'http:')}/ca.crt`);
+    if (srv.certificates.mode === 'off') console.log('  ВНИМАНИЕ: шифрование выключено, пароли идут по сети открытым текстом.');
     console.log(`  База данных: ${path.join(srv.dataDir, 'orbita.db')}`);
     console.log(`  Журнал: ${srv.log.file}`);
     console.log('  Интернет не используется. Для остановки нажмите Ctrl+C.\n');

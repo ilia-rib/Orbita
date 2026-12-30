@@ -1,4 +1,4 @@
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 export const APP_NAME = 'Орбита';
 
 export const nowISO = () => new Date().toISOString();

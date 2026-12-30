@@ -41,6 +41,14 @@ export function registerPeople({ add }, { db }) {
     return { ok: true };
   });
 
+  // Личные настройки отображения: действуют на всех устройствах пользователя.
+  add('PATCH', '/api/me/prefs', (ctx) => {
+    const prefs = { ...parseJson(ctx.user.prefs, {}) };
+    if (ctx.body.comments_in_details !== undefined) prefs.comments_in_details = !!ctx.body.comments_in_details;
+    db.run('UPDATE users SET prefs=? WHERE id=?', JSON.stringify(prefs), ctx.user.id);
+    return { ok: true, prefs };
+  });
+
   // ---------- личные данные ----------
   add('GET', '/api/users/:id/personal', (ctx) => {
     const owner = getUserRow(db, ctx.params.id);

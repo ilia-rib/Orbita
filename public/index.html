@@ -7,6 +7,25 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="description" content="Орбита — офлайн-таск-менеджер для командной работы в локальной сети">
   <title>Орбита — таск-менеджер для работы</title>
+  <script>
+    // Оформление выбирается до первой отрисовки, чтобы экран не мигал.
+    (function () {
+      var KEY = 'orbita_theme', dark = matchMedia('(prefers-color-scheme: dark)');
+      try {
+        // Со старого адреса http:// страница перехода передаёт сюда выбор досок, проектов и оформления.
+        var m = /^#carry=(.+)$/.exec(location.hash);
+        if (m) {
+          var c = JSON.parse(decodeURIComponent(m[1]));
+          for (var k in c.s) if (/^orbita_(gantt|boards|sidebar|dash_|topics|sync_device|theme)/.test(k) && localStorage.getItem(k) === null) localStorage.setItem(k, String(c.s[k]));
+          history.replaceState(null, '', /^#\/[\w?=&,%-]*$/.test(c.h) ? c.h : location.pathname);
+        }
+      } catch (e) { /* настройки останутся по умолчанию */ }
+      var choice = function () { try { return localStorage.getItem(KEY) || 'light'; } catch (e) { return 'light'; } };
+      var apply = function () { var c = choice(); document.documentElement.dataset.theme = c === 'dark' || (c === 'system' && dark.matches) ? 'dark' : 'light'; };
+      window.orbitaTheme = { choice: choice, set: function (v) { try { localStorage.setItem(KEY, v); } catch (e) { /* выбор не запомнится */ } apply(); } };
+      dark.addEventListener('change', apply); apply();
+    })();
+  </script>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/css/app.css">
@@ -24,6 +43,7 @@
   <script src="/js/icons.js"></script>
   <script src="/js/log.js"></script>
   <script src="/js/core.js"></script>
+  <script src="/js/security.js"></script>
   <script src="/js/controls.js"></script>
   <script src="/js/comments.js"></script>
   <script src="/js/personal.js"></script>

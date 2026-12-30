@@ -97,7 +97,7 @@
       const count = list.length; const over = s.wip_limit && count > s.wip_limit;
       return `<section class="board-col" data-col="${columns.indexOf(s)}">
         <div class="board-col-head"><span class="dot" style="background:${OB.esc(s.color)}"></span><span class="nm">${OB.esc(s.name)}</span><span class="count">${count}</span>${s.wip_limit ? `<span class="wip ${over ? 'over' : ''}" title="WIP-лимит">WIP ${count}/${s.wip_limit}</span>` : ''}</div>
-        <div class="board-cards">${list.map(cardHtml).join('') || `<div class="muted small" style="text-align:center;padding:17px 6px;border:1px dashed #cfd6e3;border-radius:9px">${editable ? 'Перетащите задачу сюда' : 'Задач нет'}</div>`}</div>
+        <div class="board-cards">${list.map(cardHtml).join('') || `<div class="muted small" style="text-align:center;padding:17px 6px;border:1px dashed var(--line-2);border-radius:9px">${editable ? 'Перетащите задачу сюда' : 'Задач нет'}</div>`}</div>
         ${addTo(s, own) ? `<button class="board-add" data-add-to="${columns.indexOf(s)}" data-add-project="${addTo(s, own)}">${OB.icon('plus', 13)} Добавить задачу</button>` : ''}
       </section>`;
     };
@@ -129,7 +129,7 @@
         ${board.swimlane === 'none' ? columns.map(s => columnHtml(s, visibleTasks.filter(t => s.ids.has(t.status_id)))).join('')
           : lanes.map((l, i) => `<div class="swimlane-title" ${l.columns ? `data-lane="${l.key}"` : ''}><span class="dot" style="width:8px;height:8px;border-radius:50%;background:${OB.esc(l.color || '#5b5bd6')};display:inline-block"></span>${OB.esc(l.label)}<span class="pill-count">${l.tasks.length}</span>${l.columns && lanes.length > 1 ? `<span class="lane-move"><button type="button" class="icon-btn" data-lane-move="-1" title="Поднять проект" aria-label="Поднять проект" ${i ? '' : 'disabled'}>${OB.icon('chevronUp', 16)}</button><button type="button" class="icon-btn" data-lane-move="1" title="Опустить проект" aria-label="Опустить проект" ${i < lanes.length - 1 ? '' : 'disabled'}>${OB.icon('chevronDown', 16)}</button></span>` : ''}</div><div class="swimlane-cols">${(l.columns || columns).map(s => columnHtml(s, l.tasks.filter(t => s.ids.has(t.status_id)), l.columns && l.key)).join('')}</div>`).join('')}
       </div>` : OB.emptyState('filter', 'Под фильтр не попала ни одна задача', 'Измените исполнителя, приоритет или поисковый запрос. Очистить фильтры можно кнопкой ниже.', `<button class="btn mt-8" data-action="clear-board-filters">${OB.icon('x', 14)} Сбросить фильтры</button>`)}
-      <div class="gantt-legend"><span><i style="background:#fff;border:1px solid var(--line)"></i> Карточка открывается по клику</span><span>${OB.icon('grip', 13)} Перетаскивание карточки меняет статус</span>${OB.mode === 'offline' ? '<span>USB-режим: изменения сохраняются на устройстве</span>' : ''}</div>`;
+      <div class="gantt-legend"><span><i style="background:var(--surface);border:1px solid var(--line)"></i> Карточка открывается по клику</span><span>${OB.icon('grip', 13)} Перетаскивание карточки меняет статус</span>${OB.mode === 'offline' ? '<span>USB-режим: изменения сохраняются на устройстве</span>' : ''}</div>`;
 
     root.querySelector('[data-role="board-select"]')?.addEventListener('change', (e) => { bstate.boardId = Number(e.target.value); bstate.quick = null; draw(root); });
     root.querySelector('[data-role="board-lanes"]')?.addEventListener('change', (e) => { bstate.lanes = e.target.value; remember(); draw(root); });

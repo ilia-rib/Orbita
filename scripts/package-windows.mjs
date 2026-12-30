@@ -48,6 +48,6 @@ const updater = [
 // Второе имя — на случай, если распаковщик испортит русское.
 for (const name of ['Обновить.bat', 'update.bat']) fs.writeFileSync(path.join(dest, name), updater, 'utf8');
 fs.mkdirSync(path.join(dest, 'data'), { recursive: true });
-fs.writeFileSync(path.join(dest, 'data', 'README.txt'), 'Здесь будет создана база orbita.db при первом запуске.\r\nДля переноса базы скопируйте orbita.db сюда с другого компьютера при остановленном сервере.\r\n', 'utf8');
+fs.writeFileSync(path.join(dest, 'data', 'README.txt'), 'Здесь будет создана база orbita.db при первом запуске.\r\nДля переноса базы скопируйте orbita.db сюда с другого компьютера при остановленном сервере.\r\nВместе с ней переносите файл secret.key и папку tls: без них не проверить коды двухфакторной защиты и придётся заново устанавливать сертификат на рабочих местах.\r\nФайл tls\\ca.key никому не передавайте.\r\n', 'utf8');
 console.log(`Windows package created: ${dest}`);
 console.log('Node executable bundled:', windowsNode);

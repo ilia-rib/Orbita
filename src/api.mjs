@@ -19,6 +19,7 @@ import { nullLogger } from './log.mjs';
 import { checkParent } from './links.mjs';
 import { mentionedIds, readImages, MAX_IMAGES_BODY } from './mentions.mjs';
 import { topicsState } from './topics.mjs';
+import { createTwoFactor, totpPending, totpRequired } from './twofactor.mjs';
 import { canTimesheet } from './timesheet.mjs';
 import { applyTemplate, canControl, controlRule, controllersOf, defaultControllers, isLeader, notify, notifyOn, notifyStatus, reviewStatus, saveControllers } from './workflow.mjs';
 
@@ -344,7 +345,7 @@ function sessionGuard(db, user) {
 export function buildState(db, user, { fullHistory = false } = {}) {
   const version = db.dataVersion();
   const admin = isAdmin(user);
-  const allUsers = db.all(`SELECT id,username,display_name,first_name,last_name,middle_name,email,role,color,avatar,active,created_at,updated_at${admin ? ',personal_viewer' : ''} FROM users ORDER BY display_name COLLATE NOCASE`);
+  const allUsers = db.all(`SELECT id,username,display_name,first_name,last_name,middle_name,email,role,color,avatar,active,created_at,updated_at${admin ? ',personal_viewer,totp_enabled' : ''} FROM users ORDER BY display_name COLLATE NOCASE`);
   const users = admin ? allUsers : allUsers.filter(u => u.active);
   const departments = admin
     ? db.all('SELECT * FROM departments ORDER BY name COLLATE NOCASE')
@@ -423,7 +424,8 @@ export function buildState(db, user, { fullHistory = false } = {}) {
   return {
     version,
     server: { name: APP_NAME, version: VERSION, now: nowISO(), offline: true },
-    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(user), is_leader: isLeader(db, user), can_timesheet: canTimesheet(db, user), guard: sessionGuard(db, user) },
+    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(user), is_leader: isLeader(db, user), can_timesheet: canTimesheet(db, user), guard: sessionGuard(db, user), totp: !!user.totp_enabled, totp_required: totpRequired(db, user.role), prefs: parseJson(user.prefs, {}) },
+    wiki_url: getMeta(db, 'wiki_url', ''),
     users, departments, department_members: departmentMembers,
     projects, project_members: projectMembers, statuses, fields, tasks, comments, history,
     boards, sprints, dashboards, reports, notes, events, attachments,
@@ -515,15 +517,16 @@ function defaultWidgets() {
   ];
 }
 
-export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nullLogger, desktop = null }) {
+export function createApi({ db, dataDir, tlsMode = 'off', port = 4380, host = '0.0.0.0', log = nullLogger, desktop = null }) {
   db.desktop = desktop;
   const routes = [];
   const add = (method, pattern, handler, opts = {}) => {
     const keys = [];
     const regex = new RegExp('^' + pattern.replace(/:([a-zA-Z]+)/g, (_, key) => { keys.push(key); return '(\\d+)'; }) + '$');
-    routes.push({ method, pattern, regex, keys, handler, public: !!opts.public, raw: !!opts.raw, maxBytes: opts.maxBytes || MAX_BODY });
+    routes.push({ method, pattern, regex, keys, handler, public: !!opts.public, setup: !!opts.setup, raw: !!opts.raw, maxBytes: opts.maxBytes || MAX_BODY });
   };
 
+  const twoFactor = createTwoFactor({ db, dataDir, log });
   const loginAttempts = new Map();
   const loginCounter = (key, now) => {
     let c = loginAttempts.get(key);
@@ -595,19 +598,29 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       audit(db, user ? user.id : null, 'login_failed', 'user', user ? user.id : '', `IP: ${ip}, логин: ${username}`);
       throw new HttpError(401, 'Неверный логин или пароль');
     }
+    let factor = null;
+    if (user.totp_enabled) {
+      // Пароль верный: просьба ввести код — это не попытка подбора.
+      if (!String(ctx.body.code || '').trim()) { byIp.count--; byPair.count--; return { need_code: true }; }
+      const key = `login|${user.id}`; twoFactor.reserve(key, 20);
+      factor = twoFactor.check(user.id, ctx.body.code);
+      if (!factor) { audit(db, user.id, 'login_failed', 'user', user.id, `IP: ${ip}, неверный код`); throw new HttpError(401, 'Неверный код'); }
+      twoFactor.release(key);
+    }
     byIp.count--;
     loginAttempts.delete(pairKey);
     const desk = isAdmin(user) ? await deskOf(ctx) : null;
     const session = createSession(db, user.id, cleanString(ctx.body.device || 'desktop', 100), null, desk);
     audit(db, user.id, 'login', 'user', user.id, `IP: ${ip}`);
-    return { token: session.token, expires_at: session.expires_at, state: buildState(db, { ...user, desk }) };
+    const out = { token: session.token, expires_at: session.expires_at, ...(factor === 'recovery' ? { recovery_left: twoFactor.left(user.id) } : {}) };
+    return totpPending(db, user) ? { ...out, setup: 'totp' } : { ...out, state: buildState(db, { ...user, desk }) };
   }, { public: true });
 
   add('POST', '/api/auth/logout', (ctx) => {
     audit(db, ctx.user.id, ctx.user.impersonated_by ? 'impersonate_end' : 'logout', 'user', ctx.user.id);
     revokeSession(db, ctx.token);
     return { ok: true };
-  });
+  }, { setup: true });
   add('GET', '/api/auth/me', (ctx) => ({ user: publicUser(ctx.user), impersonated_by: ctx.user.impersonated_by || null }));
   add('GET', '/api/state', (ctx) => {
     const version = db.dataVersion();
@@ -806,11 +819,25 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     try { dbSize = fs.statSync(db.file).size; } catch { /* ignore */ }
     return {
       logFile: log.file, logSize: log.size(),
-      version: VERSION, dataDir, dbFile: db.file, dbSize, counts, port, host,
+      wikiUrl: getMeta(db, 'wiki_url', ''), scheme: ctx.req.socket.encrypted || tlsMode !== 'off' ? 'https' : 'http',
+      version: VERSION, dataDir, dbFile: db.file, dbSize, counts, port: ctx.req?.socket?.localPort || port, host,
       uptimeSec: Math.round(process.uptime()), platform: process.platform, node: process.version,
       interfaces: Object.entries(os.networkInterfaces()).flatMap(([name, list]) => (list || []).filter(i => i.family === 'IPv4' && !i.internal).map(i => ({ name, address: i.address }))),
       usbCursors: db.all('SELECT c.user_id,c.device_id,c.cursor,c.last_sync_at,u.username FROM usb_cursors c JOIN users u ON u.id=c.user_id ORDER BY c.last_sync_at DESC'),
     };
+  });
+
+  add('PUT', '/api/admin/wiki', (ctx) => {
+    requireAdmin(ctx.user);
+    const text = cleanString(ctx.body.url, 300); let url = '';
+    if (text) {
+      let u; try { u = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text); } catch { throw new HttpError(400, 'Укажите адрес вики, например https://wiki.zavod.local'); }
+      if (u.username || u.password) throw new HttpError(400, 'Адрес не должен содержать логин и пароль');
+      // Вставляют и адрес конкретной статьи: нужна только общая часть.
+      url = u.origin + u.pathname.replace(/\/a\/.*$/, '').replace(/\/+$/, '');
+    }
+    setMeta(db, 'wiki_url', url); audit(db, ctx.user.id, 'wiki_url', 'settings', '', url || 'не указан');
+    return { ok: true, url };
   });
 
   add('GET', '/api/admin/backup', (ctx) => {
@@ -1194,11 +1221,11 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       db.run('UPDATE projects SET next_task_number=?, updated_at=? WHERE id=?', number + 1, ts, pid);
       const key = `${project.key}-${number}`;
       const pos = db.get('SELECT COALESCE(MAX(position),0) AS p FROM tasks WHERE project_id=? AND status_id=?', pid, status.id).p + 1024;
-      const r = db.run(`INSERT INTO tasks (project_id,number,key,title,description,status_id,priority,assignee_id,reporter_id,start_date,due_date,planned_date,actual_date,assigned_at,completed_at,estimate_minutes,spent_minutes,tags,type,custom_json,position,created_at,updated_at)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      const r = db.run(`INSERT INTO tasks (project_id,number,key,title,description,status_id,priority,assignee_id,reporter_id,start_date,due_date,planned_date,actual_date,assigned_at,completed_at,estimate_minutes,spent_minutes,tags,type,custom_json,position,show_gantt,created_at,updated_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         pid, number, key, title, cleanString(ctx.body.description, 20000), status.id, priority, assigneeId, ctx.user.id,
         startDate, dueDate, plannedDate, actualDate || (done ? todayISO(new Date(ts)) : null), assigneeId ? ts : null, done ? ts : null,
-        estimate, spent, JSON.stringify(tags), type, JSON.stringify(custom), pos, ts, ts);
+        estimate, spent, JSON.stringify(tags), type, JSON.stringify(custom), pos, ctx.body.show_gantt == null ? 1 : boolInt(ctx.body.show_gantt), ts, ts);
       saveAssignees(db, project, r.id, assigneeIds);
       saveControllers(db, project, r.id, controlIds);
       const created = getTask(db, r.id);
@@ -1310,6 +1337,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       if (Number.isFinite(pos)) setChange('position', pos);
     }
     if (b.archived !== undefined) setChange('archived', boolInt(b.archived));
+    if (b.show_gantt != null) setChange('show_gantt', boolInt(b.show_gantt));
     if (b.tags !== undefined) {
       const tags = Array.isArray(b.tags) ? b.tags : String(b.tags).split(',');
       setChange('tags', [...new Set(tags.map(t => cleanString(t, 40)).filter(Boolean))].slice(0, 30));
@@ -1346,9 +1374,9 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
       if (newControllers) saveControllers(db, getProject(db, task.project_id), task.id, newControllers);
       if (changes.status_id) notifyStatus(db, task, oldStatus, newStatus, review, ctx.user.id, ts);
       if (changes.visibility) { db.run('UPDATE tasks SET visibility=? WHERE id=?', next.visibility, task.id); saveViewers(db, 'task_viewers', 'task_id', task.id, b); }
-      db.run(`UPDATE tasks SET title=?,description=?,status_id=?,priority=?,assignee_id=?,start_date=?,due_date=?,planned_date=?,actual_date=?,assigned_at=?,completed_at=?,estimate_minutes=?,spent_minutes=?,tags=?,type=?,custom_json=?,position=?,parent_id=?,archived=?,updated_at=? WHERE id=?`,
+      db.run(`UPDATE tasks SET title=?,description=?,status_id=?,priority=?,assignee_id=?,start_date=?,due_date=?,planned_date=?,actual_date=?,assigned_at=?,completed_at=?,estimate_minutes=?,spent_minutes=?,tags=?,type=?,custom_json=?,position=?,parent_id=?,archived=?,show_gantt=?,updated_at=? WHERE id=?`,
         next.title, next.description, next.status_id, next.priority, next.assignee_id, next.start_date, next.due_date, next.planned_date, next.actual_date,
-        next.assigned_at, next.completed_at, next.estimate_minutes, next.spent_minutes, JSON.stringify(next.tags), next.type, next.custom_json, next.position, next.parent_id, next.archived, ts, task.id);
+        next.assigned_at, next.completed_at, next.estimate_minutes, next.spent_minutes, JSON.stringify(next.tags), next.type, next.custom_json, next.position, next.parent_id, next.archived, next.show_gantt, ts, task.id);
       recordHistory(db, task.id, ctx.user.id, changes, ts);
       // Значения полей хранит история задачи, в журнале — только что и кем изменено.
       audit(db, ctx.user.id, 'task_update', 'task', task.id, `${task.key}: ${Object.keys(changes).join(', ')}`, ts);
@@ -1647,6 +1675,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
         ctx.user = authenticate(db, ctx.token);
         if (!ctx.user) throw new HttpError(401, 'Требуется авторизация. Войдите в систему.');
         userId = ctx.user.id;
+        if (!route.setup && totpPending(db, ctx.user)) throw new HttpError(403, 'Для вашей роли обязательна двухфакторная защита. Включите её, чтобы продолжить.', { setup: 'totp' });
       }
       ctx.deviceId = cleanString(req.headers['x-device-id'] || '', 100) || null;
       if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) ctx.body = await readBody(req, route.maxBytes, route.raw);
@@ -1669,7 +1698,7 @@ export function createApi({ db, dataDir, port = 4380, host = '0.0.0.0', log = nu
     }
   }
 
-  return { handle, add, routes, log };
+  return { handle, add, routes, log, twoFactor };
 }
 
 function resDownload(res, buffer, filename, contentType) {

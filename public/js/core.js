@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.6.0';
+  OB.VERSION = '1.7.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -96,6 +96,7 @@
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (!res.ok) {
+      if (res.status === 403 && data?.details?.setup) OB.emit && OB.emit('setup');
       if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/change-password') OB.emit && OB.emit('unauthorized');
       throw new OB.ApiError((data && data.error) || `Ошибка запроса (${res.status})`, res.status, data && data.details);
     }
@@ -209,7 +210,7 @@
   OB.statusChip = function (status, extra = '') {
     if (!status) return '';
     const c = status.color || '#64748b';
-    return `<span class="status-chip ${extra}" style="background:${OB.hexToRgba(c, .115)};color:${c};border-color:${OB.hexToRgba(c, .18)}"><span class="dot" style="width:6px;height:6px;border-radius:50%;background:${OB.esc(c)}"></span>${OB.esc(status.name)}</span>`;
+    return `<span class="status-chip ${extra}" style="background:${OB.hexToRgba(c, .115)};--c:${c};border-color:${OB.hexToRgba(c, .18)}"><span class="dot" style="width:6px;height:6px;border-radius:50%;background:${OB.esc(c)}"></span>${OB.esc(status.name)}</span>`;
   };
   OB.fieldValue = function (task, field) {
     if (field.builtin) {
@@ -377,7 +378,7 @@
       const len = (s.value / sum) * c;
       const el = `<circle cx="72" cy="72" r="${r}" fill="none" stroke="${OB.esc(s.color || '#6366f1')}" stroke-width="15" stroke-dasharray="${Math.max(0, len - 2.2)} ${c - Math.max(0, len - 2.2)}" stroke-dashoffset="${-offset}" stroke-linecap="round"/>`;
       offset += len; return el;
-    }).join('') : `<circle cx="72" cy="72" r="${r}" fill="none" stroke="#edf0f6" stroke-width="15"/>`;
+    }).join('') : `<circle cx="72" cy="72" r="${r}" fill="none" stroke="var(--line-soft)" stroke-width="15"/>`;
     return `<div class="donut" style="width:${size}px;height:${size}px"><svg viewBox="0 0 144 144">${circles}</svg><div class="donut-center"><span class="donut-total">${totalVal}</span><span class="donut-label">${OB.esc(label)}</span></div></div>`;
   };
   OB.donutLegend = function (segments, total = null) {
@@ -403,6 +404,7 @@
     if (field === 'moved') return 'Проект';
     if (field && field.startsWith('lost.')) return `Поле «${field.slice(5)}» (нет в новом проекте)`;
     if (field === 'visibility') return 'Видимость';
+    if (field === 'show_gantt') return 'Показывать на диаграмме Ганта';
     if (field === 'attachment') return 'Добавлен файл';
     if (field === 'attachment_deleted') return 'Удалён файл';
     if (field === 'type') return 'Тип задачи';
@@ -434,6 +436,7 @@
     if (field === 'status_id') { const s = OB.status(val); return s ? s.name : val; }
     if (field === 'priority') return (OB.PRIORITIES[val] || {}).label || val;
     if (field === 'assignee_ids' || field === 'control_ids') { try { return JSON.parse(val).map(id => { const u = OB.user(id); return u ? u.display_name : id; }).join(', ') || '—'; } catch { return val; } }
+    if (field === 'show_gantt') return Number(val) ? 'да' : 'нет';
     if (field === 'visibility') return val === 'restricted' ? 'только выбранные' : 'все участники проекта';
     if (field === 'parent_id') { const t = OB.task(val); return t ? t.key : `#${val}`; }
     if (field === 'link') { let l; try { l = JSON.parse(val); } catch { return val; } const t = OB.task(l.task_id), type = OB.LINK_TYPES.find(x => x.value === l.type); return `${type ? type.label.toLowerCase() : l.type} ${t ? `${t.key} · ${t.title}` : '(задача удалена или недоступна)'}`; }

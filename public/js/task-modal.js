@@ -153,7 +153,8 @@
   function openTaskDrawer(taskId, opts = {}) {
     const firstTask = OB.task(taskId);
     if (!firstTask) { OB.toast('Задача не найдена — возможно, она была удалена', 'error'); return; }
-    let activeTab = opts.tab || 'details';
+    const inline = () => !!OB.me().prefs?.comments_in_details;
+    let activeTab = opts.tab || 'details', shownTab = null, toComments = activeTab === 'comments';
     let dirty = false;
     let closingAfterSave = false;
     // Правки сравниваются с тем, что пользователь видел в форме, а не с состоянием, обновлённым в фоне.
@@ -175,16 +176,33 @@
 
     function render() {
       if (!document.body.contains(ref.el)) return;
+      // Обсуждение внизу «Деталей»: отдельной вкладки нет.
+      if (inline() && activeTab === 'comments') activeTab = 'details';
+      const keep = shownTab === activeTab ? ref.dialog.querySelector('.drawer-body')?.scrollTop : 0; shownTab = activeTab;
       if (!dirty) { baseTask = snapshot(getTask()); detailsEl = null; }
       ref.dialog.innerHTML = buildDrawerHTML(dirty ? baseTask : getTask(), activeTab);
       if (dirty) {
         ref.dialog.querySelector('[data-role="title"]').value = titleDraft;
         // Возвращаем ту же форму с несохранёнными правками.
-        if (activeTab === 'details' && detailsEl) ref.dialog.querySelector('.drawer-body').replaceWith(detailsEl);
+        if (activeTab === 'details' && detailsEl) {
+          const fresh = ref.dialog.querySelector('.drawer-body'); fresh.replaceWith(detailsEl);
+          detailsEl.querySelector('[data-role="comments-slot"]').innerHTML = fresh.querySelector('[data-role="comments-slot"]').innerHTML;
+        }
       }
       if (activeTab === 'details') detailsEl = ref.dialog.querySelector('.drawer-body');
       bind();
       if (dirty) markDirty();
+      const box = ref.dialog.querySelector('.drawer-body'); if (box && keep) box.scrollTop = keep;
+      if (toComments) { toComments = false; if (activeTab === 'details') ref.dialog.querySelector('[data-role="comments-slot"]').scrollIntoView(); }
+    }
+
+    function commentsHTML(task, comments, editable) {
+      const list = comments.map(c => {
+        const u = OB.user(c.user_id);
+        const canDel = editable && (OB.isAdmin() || (OB.me() && c.user_id === OB.me().id));
+        return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.richText(c.body)}</div>${OB.imagesHTML((OB.state.attachments || []).filter(a => a.comment_id === c.id).map(a => ({ path: '/api/attachments/' + a.id, name: a.name })))}</div></div>`;
+      }).join('');
+      return `<div data-role="comments-area"><div class="row between wrap"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><button type="button" class="link-btn small" data-role="comments-place">${inline() ? 'Вынести на отдельную вкладку' : 'Показывать внизу вкладки «Детали»'}</button></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow">${OB.composerHTML({ attrs: 'data-role="comment-input"', sendAttrs: 'data-role="add-comment"' })}</div></div>` : ''}</div>`;
     }
 
     async function loadHistory() {
@@ -222,15 +240,10 @@
             ${!left.some(f => !f.builtin) ? `<div class="detail-section"><div class="alert alert-info">${OB.icon('sliders', 17)}<div>В проекте пока нет дополнительных полей.${OB.canManage(task.project_id) ? ' Добавьте их в <button class="link-btn" data-open-project-settings>настройках проекта</button> — как в YouTrack.' : ' Администратор или руководитель проекта может настроить их в параметрах проекта.'}</div></div></div>` : ''}
             ${!left.some(f => f.builtin && f.key === 'description') ? '' : ''}
           </div>
-          <div class="detail-meta" data-role="meta-fields">${rightHtml || '<div class="muted small" style="padding:10px 0">Нет настроенных полей.</div>'}</div>
-        </div></div>`;
+          <div class="detail-meta" data-role="meta-fields">${rightHtml || '<div class="muted small" style="padding:10px 0">Нет настроенных полей.</div>'}<div class="field"><label class="checkbox"><input type="checkbox" data-role="show-gantt" ${task.show_gantt === 0 ? '' : 'checked'}><span>Показывать на диаграмме Ганта</span></label></div></div>
+        </div><div data-role="comments-slot">${inline() ? `<div class="divider"></div>${commentsHTML(task, comments, editable)}` : ''}</div></div>`;
       } else if (tab === 'comments') {
-        const list = comments.map(c => {
-          const u = OB.user(c.user_id);
-          const canDel = editable && (OB.isAdmin() || (OB.me() && c.user_id === OB.me().id));
-          return `<div class="comment-item">${OB.avatar(u)}<div class="grow"><div class="meta"><b>${esc(u ? u.display_name : 'Пользователь')}</b><span>${OB.fmtDateTime(c.created_at)}</span>${canDel ? `<button class="link-btn" data-delete-comment="${c.id}" style="margin-left:auto;color:var(--muted)">Удалить</button>` : ''}</div><div class="body">${OB.richText(c.body)}</div>${OB.imagesHTML((OB.state.attachments || []).filter(a => a.comment_id === c.id).map(a => ({ path: '/api/attachments/' + a.id, name: a.name })))}</div></div>`;
-        }).join('');
-        body = `<div class="drawer-body"><div data-role="comments-area"><div class="section-title">Обсуждение <span class="pill-count">${comments.length}</span></div><div>${list || '<div class="empty-state" style="padding:26px 10px"><p>Комментариев пока нет. Начните обсуждение задачи.</p></div>'}</div>${editable ? `<div class="comment-box">${OB.avatar(OB.me())}<div class="grow">${OB.composerHTML({ attrs: 'data-role="comment-input"', sendAttrs: 'data-role="add-comment"' })}</div></div>` : ''}</div></div>`;
+        body = `<div class="drawer-body">${commentsHTML(task, comments, editable)}</div>`;
       } else if (tab === 'files') {
         body = `<div class="drawer-body"><div class="section-title mb-8">Файлы задачи</div>${OB.filesHTML({ task_id: task.id, project_id: task.project_id })}</div>`;
       } else if (tab === 'links') {
@@ -267,7 +280,7 @@
         </div>
         <button class="icon-btn" data-role="close-drawer" aria-label="Закрыть">${OB.icon('x', 20)}</button>
       </div>
-      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('links', 'Связи', 'link', OB.taskLinks(task).length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
+      <div class="drawer-tabs">${tabBtn('details', 'Детали', 'tasks')}${inline() ? '' : tabBtn('comments', 'Обсуждение', 'message', comments.length)}${tabBtn('links', 'Связи', 'link', OB.taskLinks(task).length)}${tabBtn('files', 'Файлы', 'file', files.length)}${canShare(task) ? tabBtn('access', 'Доступ', 'lock') : ''}${tabBtn('history', 'История', 'history')}</div>
       ${body}
       <div class="drawer-foot">
         <div class="left row">${canDelete ? `<button class="btn btn-sm btn-danger-soft" data-role="delete-task">${OB.icon('trash', 14)} Удалить</button>` : ''}<span class="muted small" data-role="saved-hint">Изменено ${OB.timeAgo(task.updated_at)}</span></div>
@@ -292,7 +305,8 @@
       }
       el.querySelectorAll('.drawer-tab').forEach(btn => btn.onclick = () => { activeTab = btn.dataset.tab; render(); if (activeTab === 'history') loadHistory(); });
       el.querySelector('[data-role="close-drawer"]').onclick = closeDrawer;
-      if (!OB.canEditTask(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { if (!(canEdit(task) && i.dataset.builtin === 'status')) i.disabled = true; });
+      if (!OB.canEditTask(task)) detailsEl?.querySelectorAll('input, textarea, select').forEach(i => { if (!i.closest('.composer') && !(canEdit(task) && i.dataset.builtin === 'status')) i.disabled = true; });
+      OB.bindLinkBar(detailsEl?.querySelector('[data-builtin="description"]'));
       el.querySelector('[data-role="move-task"]')?.addEventListener('click', () => { if (dirty) { OB.toast('Сначала сохраните изменения в карточке', 'error'); return; } moveTask(task, () => { fullHistory = null; render(); }); });
       el.querySelectorAll('input, textarea, select').forEach(inp => { if (inp.closest('[data-no-dirty]') || inp.matches('[data-picker-search]')) return; if (inp.closest('.composer')) return; if (inp !== titleEl) inp.addEventListener('input', markDirty); inp.addEventListener('change', markDirty); });
       el.querySelector('[data-role="save-task"]')?.addEventListener('click', () => save());
@@ -304,6 +318,9 @@
       el.querySelectorAll('[name="task-visibility"]').forEach(r => r.onchange = () => el.querySelector('[data-role="viewers"]').classList.toggle('hidden', r.value !== 'restricted'));
       el.querySelector('[data-role="save-access"]')?.addEventListener('click', async () => {
         try { await OB.api('PATCH', '/api/tasks/' + task.id, { visibility: el.querySelector('[name="task-visibility"]:checked').value, ...OB.readViewers(el) }); fullHistory = null; await OB.refresh(); render(); OB.success('Видимость задачи сохранена'); } catch (e) { OB.error(e); }
+      });
+      el.querySelector('[data-role="comments-place"]')?.addEventListener('click', async () => {
+        try { await OB.setPrefs({ comments_in_details: !inline() }); if (dirty) { titleDraft = el.querySelector('[data-role="title"]').value; } activeTab = 'comments'; toComments = true; render(); } catch (e) { OB.error(e); }
       });
       OB.bindImages(el); OB.bindComposer(el, commentDraft, { people: () => OB.taskAudience(task), onSend: addComment });
       el.querySelectorAll('[data-delete-comment]').forEach(btn => btn.onclick = async () => {
@@ -339,6 +356,8 @@
       }
       const control = readPicker(form, 'control');
       if (control && JSON.stringify(control) !== JSON.stringify(task.control_ids || [])) { patch.control_ids = control; base.control_ids = task.control_ids || []; }
+      const gantt = form.querySelector('[data-role="show-gantt"]')?.checked;
+      if (gantt !== undefined && gantt !== (task.show_gantt !== 0)) { patch.show_gantt = gantt ? 1 : 0; base.show_gantt = gantt ? 0 : 1; }
       if (Object.keys(customChanges).length) { patch.custom = customChanges; base.custom = customBase; }
       if (!Object.keys(patch).length) { dirty = false; OB.toast('Изменений нет'); return; }
       const btn = el.querySelector('[data-role="save-task"]'); if (btn) { btn.disabled = true; btn.innerHTML = 'Сохраняем…'; }
@@ -357,7 +376,9 @@
 
     async function addComment(body, clear) {
       await OB.api('POST', `/api/tasks/${taskId}/comments`, body); clear();
-      fullHistory = null; await OB.refresh(); activeTab = 'comments'; render(); OB.rerender && OB.rerender();
+      fullHistory = null; await OB.refresh(); activeTab = 'comments'; toComments = inline(); render();
+      if (inline()) ref.dialog.querySelector('.composer')?.scrollIntoView({ block: 'nearest' });
+      OB.rerender && OB.rerender();
     }
 
     async function deleteTask() {
@@ -419,6 +440,7 @@
           <div class="field"><label>Оценка, ч</label><input type="number" min="0" step="0.25" class="input" name="estimate_hours" placeholder="0"></div>
           <div class="field span-3"><label>Теги</label><input class="input" name="tags" placeholder="через запятую: срочно, клиент"></div>
           ${OB.mode === 'offline' ? '' : `<div class="field span-3"><label class="checkbox"><input type="checkbox" data-role="new-restricted"><span>Ограничить видимость: показывать только выбранным</span></label><div class="hidden mt-8" data-role="new-viewers"></div></div>`}
+          <div class="field span-3"><label class="checkbox"><input type="checkbox" name="show_gantt" checked><span>Показывать на диаграмме Ганта</span></label></div>
           <div class="span-3 muted small">После создания поля задачи, кроме статуса, сможет менять только пользователь из поля «Контроль».</div>
           <div class="span-3" data-role="required-custom"></div>
         </div>
@@ -445,7 +467,7 @@
         }
         form.querySelector('[data-role="new-restricted"]')?.addEventListener('change', (e) => form.querySelector('[data-role="new-viewers"]').classList.toggle('hidden', !e.target.checked));
         projectSelect.addEventListener('change', () => { refreshProject(); });
-        refreshProject();
+        refreshProject(); OB.bindLinkBar(form.querySelector('[name="description"]'));
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
           const errBox = form.querySelector('[data-role="create-error"]');
@@ -457,7 +479,7 @@
             project_id: Number(fd.get('project_id')), title, description: String(fd.get('description') || ''),
             status_id: Number(fd.get('status_id')), assignee_ids: OB.readPicker(form, 'assignee'), control_ids: OB.readPicker(form, 'control'),
             priority: String(fd.get('priority') || 'normal'), due_date: fd.get('due_date') || null, start_date: fd.get('start_date') || null,
-            estimate_minutes: OB.hoursToMins(fd.get('estimate_hours') || 0), tags: String(fd.get('tags') || '').split(',').map(x => x.trim()).filter(Boolean),
+            show_gantt: fd.has('show_gantt') ? 1 : 0, estimate_minutes: OB.hoursToMins(fd.get('estimate_hours') || 0), tags: String(fd.get('tags') || '').split(',').map(x => x.trim()).filter(Boolean),
           };
           if (form.querySelector('[data-role="new-restricted"]')?.checked) Object.assign(body, { visibility: 'restricted' }, OB.readViewers(form));
           const allCustom = OB.projectFields(body.project_id).filter(f => !f.builtin);

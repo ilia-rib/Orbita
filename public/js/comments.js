@@ -17,21 +17,70 @@
     return out.concat(text.slice(from));
   }
   const mentionsHTML = (text) => splitMentions(text).map(p => (typeof p === 'string' ? OB.esc(p) : `<span class="mention ${OB.me() && p.id === OB.me().id ? 'me' : ''}" title="@${OB.esc(p.username)}">@${OB.esc(p.display_name)}</span>`)).join('');
-  const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"«»]+/g;
+  const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<>"«»]+|(?<![\p{L}\p{N}_])(?:вики|wiki):(\d{1,9})(?![\p{L}\p{N}_])/giu;
+  // ---------- ссылки на статьи вики ----------
+  const wikiUrl = () => (OB.state && OB.state.wiki_url) || '';
+  /** Номер статьи, если адрес ведёт в вики организации. */
+  function wikiArticle(url) {
+    const base = wikiUrl(); if (!base || !url.toLowerCase().startsWith(base.toLowerCase() + '/a/')) return null;
+    const m = /^(\d+)(?:[/?#]|$)/.exec(url.slice(base.length + 3)); return m && Number(m[1]);
+  }
+  /** Ссылки текста: адрес, подпись и номер статьи вики. Короткая запись «вики:12» работает, когда администратор указал адрес вики. */
+  function linksOf(text) {
+    const out = [];
+    for (const m of text.matchAll(LINK)) {
+      if (m[3] && !wikiUrl()) continue;
+      const url = m[3] ? `${wikiUrl()}/a/${Number(m[3])}` : m[2] || m[0].replace(/[.,;:!?)\]]+$/, ''), article = wikiArticle(url);
+      out.push({ url, article, index: m.index, length: m[2] || m[3] ? m[0].length : url.length, label: m[1] || (article ? `Статья вики № ${article}` : url) });
+    }
+    return out;
+  }
+  const linkHTML = (l) => `<a href="${OB.esc(l.url)}" target="_blank" rel="noopener noreferrer" ${l.article ? `class="wiki-link" title="Открыть статью в вики"` : ''}>${l.article ? OB.icon('notes', 13) : ''}${OB.esc(l.label)}</a>`;
+  /** Описание одной строкой: вместо ссылок — их названия. */
+  OB.briefText = (text) => { text = String(text || ''); let out = '', from = 0; for (const l of linksOf(text)) { out += text.slice(from, l.index) + l.label; from = l.index + l.length; } return out + text.slice(from); };
   /** Текст комментария в HTML: ссылки «https://…» и «[название](https://…)», упоминания. */
   OB.richText = function (text) {
     text = String(text || ''); let html = '', from = 0;
-    for (const m of text.matchAll(LINK)) {
-      const url = m[2] || m[0].replace(/[.,;:!?)\]]+$/, '');
-      html += mentionsHTML(text.slice(from, m.index)) + `<a href="${OB.esc(url)}" target="_blank" rel="noopener noreferrer">${OB.esc(m[1] || url)}</a>`;
-      from = m.index + (m[2] ? m[0].length : url.length);
-    }
+    for (const l of linksOf(text)) { html += mentionsHTML(text.slice(from, l.index)) + linkHTML(l); from = l.index + l.length; }
     return html + mentionsHTML(text.slice(from));
   };
   /** Тот же текст без разметки: имена вместо логинов, адрес после названия ссылки. */
   OB.plainText = (text) => splitMentions(String(text || '')).map(p => (typeof p === 'string' ? p : '@' + p.display_name)).join('').replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)');
   /** Для текста, который уходит за пределы организации. */
   OB.hideMentions = (text) => splitMentions(String(text || '')).map(p => (typeof p === 'string' ? p : '@сотрудник')).join('');
+
+  /** Вставляет текст на место выделенного и сообщает полю об изменении. */
+  const put = (area, text, from = area.selectionStart, to = area.selectionEnd) => { const gap = from && !/\s/.test(area.value[from - 1]) ? ' ' : ''; area.focus(); area.setRangeText(gap + text, from, to, 'end'); area.dispatchEvent(new Event('input', { bubbles: true })); };
+  /** Окно вставки ссылки. wiki: статья указывается номером или адресом. */
+  OB.openLinkDialog = function (area, { wiki = false } = {}) {
+    const from = area.selectionStart, to = area.selectionEnd, selected = area.value.slice(from, to), base = wikiUrl();
+    OB.openModal({ title: wiki ? 'Статья из вики' : 'Ссылка', size: 'sm', body: `<div class="field"><label>${wiki ? 'Номер или адрес статьи' : 'Адрес'} <span class="req">*</span></label><input class="input" data-link-url placeholder="${wiki ? `12 или ${OB.esc(base)}/a/12` : 'https://'}"></div><div class="field mt-12"><label>Название</label><input class="input" data-link-name value="${OB.esc(selected)}" placeholder="Можно не заполнять"></div>${wiki ? `<div class="muted small mt-12"><a href="${OB.esc(base)}/" target="_blank" rel="noopener noreferrer">Открыть вики</a>, найдите статью и скопируйте адрес из строки браузера.</div>` : ''}`,
+      footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-link-add>Добавить</button>',
+      onMount(el, close) {
+        const input = el.querySelector('[data-link-url]'); input.focus();
+        const add = () => {
+          let url = input.value.trim(); const name = el.querySelector('[data-link-name]').value.trim().replace(/[[\]]/g, '');
+          if (wiki && /^\d+$/.test(url)) url = `${base}/a/${Number(url)}`;
+          if (url && !/^https?:\/\//i.test(url)) url = 'http://' + url;
+          if (!/^https?:\/\/[^\s/]+/i.test(url) || /\s/.test(url)) { OB.toast(wiki ? 'Укажите номер или адрес статьи' : 'Укажите адрес ссылки', 'error'); return; }
+          url = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/^https?/i, x => x.toLowerCase());
+          if (wiki && !wikiArticle(url)) { OB.toast(`Адрес статьи должен начинаться с ${base}/a/`, 'error', 6000); return; }
+          close(); put(area, name && name !== url ? `[${name}](${url}) ` : url + ' ', from, to);
+        };
+        el.querySelector('[data-link-add]').onclick = add; el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); add(); } });
+      } });
+  };
+  /** Под полем описания показывает ссылки из текста: внутри самого поля на них нельзя нажать. */
+  OB.bindLinkBar = function (area) {
+    if (!area || area.dataset.linkBar) return; area.dataset.linkBar = '1';
+    const bar = document.createElement('div'); bar.className = 'link-bar'; area.after(bar);
+    const draw = () => {
+      const found = [...new Map(linksOf(area.value).map(l => [l.url, l])).values()];
+      bar.innerHTML = found.map(linkHTML).join('') + (wikiUrl() && !area.disabled ? `<button type="button" class="link-btn small" data-wiki-add>${OB.icon('plus', 12)} Статья из вики</button>` : '');
+      bar.querySelector('[data-wiki-add]')?.addEventListener('click', () => OB.openLinkDialog(area, { wiki: true }));
+    };
+    area.addEventListener('input', OB.debounce(draw, 250)); draw();
+  };
 
   // ---------- подсказка после «@» ----------
   /** people() возвращает пользователей, которых можно упомянуть здесь. */
@@ -106,7 +155,7 @@
   OB.composerHTML = function ({ placeholder = 'Написать комментарий…', rows = 3, tools = '', attrs = '', sendAttrs = '' } = {}) {
     const offline = OB.mode === 'offline', tool = (key, label, icon) => `<button type="button" class="btn btn-sm btn-ghost" data-composer-${key} title="${label}" aria-label="${label}">${icon}</button>`;
     return `<div class="composer"><textarea class="textarea" data-composer-text rows="${rows}" maxlength="10000" placeholder="${placeholder}" ${attrs}></textarea><div class="composer-images" data-composer-images></div>
-      <div class="composer-bar">${tool('at', 'Упомянуть сотрудника', '<b>@</b>')}${offline ? '' : tool('image', 'Добавить изображение (или вставьте его: Ctrl+V)', OB.icon('image', 16))}${tool('link', 'Добавить ссылку', OB.icon('link', 15))}${tools}<button type="button" class="btn btn-primary btn-sm" data-composer-send ${sendAttrs}>${OB.icon('message', 14)} Отправить</button></div></div>`;
+      <div class="composer-bar">${tool('at', 'Упомянуть сотрудника', '<b>@</b>')}${offline ? '' : tool('image', 'Добавить изображение (или вставьте его: Ctrl+V)', OB.icon('image', 16))}${tool('link', 'Добавить ссылку', OB.icon('link', 15))}${wikiUrl() ? tool('wiki', 'Добавить статью из вики', `${OB.icon('notes', 15)} Вики`) : ''}${tools}<button type="button" class="btn btn-primary btn-sm" data-composer-send ${sendAttrs}>${OB.icon('message', 14)} Отправить</button></div></div>`;
   };
   /** onSend({ body, images }) отправляет комментарий; при успехе черновик очищается. */
   OB.bindComposer = function (root, draft, { people, onSend }) {
@@ -139,21 +188,7 @@
     });
     on('at', () => { const i = area.selectionStart, gap = i && !/\s/.test(area.value[i - 1]) ? ' @' : '@'; area.focus(); area.setRangeText(gap, i, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input', { bubbles: true })); });
     on('image', async () => addFiles(await OB.pickFile('image/png,image/jpeg,image/gif,image/webp', true)));
-    on('link', () => {
-      const selected = area.value.slice(area.selectionStart, area.selectionEnd), from = area.selectionStart, to = area.selectionEnd;
-      OB.openModal({ title: 'Ссылка', size: 'sm', body: `<div class="field"><label>Адрес <span class="req">*</span></label><input class="input" data-link-url placeholder="https://"></div><div class="field mt-12"><label>Название</label><input class="input" data-link-name value="${OB.esc(selected)}" placeholder="Можно не заполнять"></div>`,
-        footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-link-add>Добавить</button>',
-        onMount(el, close) {
-          el.querySelector('[data-link-url]').focus();
-          el.querySelector('[data-link-add]').onclick = () => {
-            let url = el.querySelector('[data-link-url]').value.trim(); const name = el.querySelector('[data-link-name]').value.trim().replace(/[[\]]/g, '');
-            if (url && !/^https?:\/\//i.test(url)) url = 'http://' + url;
-            if (!/^https?:\/\/[^\s/]+/i.test(url) || /\s/.test(url)) { OB.toast('Укажите адрес ссылки', 'error'); return; }
-            url = url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/^https?/i, x => x.toLowerCase());
-            close(); area.setRangeText(name && name !== url ? `[${name}](${url}) ` : url + ' ', from, to, 'end'); area.focus(); area.dispatchEvent(new Event('input', { bubbles: true }));
-          };
-        } });
-    });
+    on('link', () => OB.openLinkDialog(area)); on('wiki', () => OB.openLinkDialog(area, { wiki: true }));
     const send = async () => {
       if (OB.draftEmpty(draft)) { area.focus(); return; }
       const btn = box.querySelector('[data-composer-send]'); if (btn.disabled) return; btn.disabled = true;

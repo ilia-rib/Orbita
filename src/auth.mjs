@@ -76,7 +76,7 @@ export function authenticate(db, token) {
   if (Date.now() - new Date(row.last_seen_at).getTime() > 5 * 60 * 1000) {
     try { db.run('UPDATE sessions SET last_seen_at=? WHERE id=?', nowISO(), row.session_id); } catch { /* ignore */ }
   }
-  const { session_id, expires_at, impersonated_by, last_seen_at, password_hash, password_salt, ...user } = row;
+  const { session_id, expires_at, impersonated_by, last_seen_at, password_hash, password_salt, totp_secret, totp_last_step, ...user } = row;
   user.active = !!user.active;
   user.impersonated_by = impersonated_by || null;
   user.session_id = session_id;

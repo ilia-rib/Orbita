@@ -7,7 +7,7 @@ import { audit, getMeta } from './db.mjs';
 export const SYNC_FORMAT = 'orbita-usb-sync';
 export const SYNC_VERSION = 1;
 
-const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'assignee_ids', 'control_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived'];
+const TASK_KEYS = ['title', 'description', 'status_id', 'priority', 'assignee_id', 'assignee_ids', 'control_ids', 'start_date', 'due_date', 'planned_date', 'actual_date', 'estimate_minutes', 'spent_minutes', 'tags', 'type', 'custom', 'archived', 'show_gantt'];
 const PROJECT_KEYS = ['name', 'description', 'color', 'avatar', 'lead_id', 'start_date', 'end_date', 'archived'];
 const NOTE_KEYS = ['title', 'body', 'color', 'pinned', 'event_at', 'task_id'];
 const EVENT_KEYS = ['title', 'description', 'location', 'start_at', 'end_at', 'all_day', 'color'];
@@ -67,6 +67,8 @@ export function serverPackage(db, user, deviceId = 'android') {
       notices: state.notifications.filter(n => !n.task_id || n.kind === 'mention'),
       topics: state.topics,
       topic_posts: state.topic_posts,
+      // Появилось в 1.7.0: адрес вики и личные настройки отображения.
+      settings: { wiki_url: state.wiki_url, prefs: state.me.prefs },
     },
   };
   // Какие записи этого устройства уже есть на сервере: телефон узнаёт их даже по обычному снимку.

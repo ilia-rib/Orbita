@@ -20,6 +20,9 @@
     const me = OB.me();
     return OB.state.dashboards.filter(d => d.owner_id === me.id || (OB.isAdmin() && d.shared));
   }
+  /** Предложение включить защиту: только администратору и пока он не отказался в этом браузере. */
+  const hintKey = (me) => 'orbita_totp_hint_' + me.id;
+  function totpHint(me) { try { return OB.mode !== 'offline' && me.role === 'admin' && !me.totp && !me.impersonated_by && !localStorage.getItem(hintKey(me)); } catch { return false; } }
   function selectedDashboard() {
     const key = 'orbita_dash_' + (OB.me() ? OB.me().id : 0);
     let id = null; try { id = localStorage.getItem(key); } catch { /* ignore */ }
@@ -142,6 +145,7 @@
           <p>${next ? `Ближайший срок: ${OB.esc(next.title)} — ${OB.isOverdue(next) ? 'просрочено ' : ''}${OB.fmtDate(next.due_date, { year: true })}.` : 'На сегодня активных задач с назначенным сроком нет. Хорошего рабочего дня!'} Работаем офлайн, в вашей локальной сети.</p></div>
         <div class="hero-actions"><button class="btn btn-glass" data-action="new-task">${OB.icon('plus', 16)} Новая задача</button><button class="btn btn-primary" data-action="open-gantt">${OB.icon('gantt', 16)} План на месяц</button></div>
       </div>
+      ${totpHint(me) ? `<div class="alert alert-warn mb-16" data-totp-hint>${OB.icon('shield', 17)}<div class="grow"><b>Включите двухфакторную защиту.</b> У администратора полный доступ, а сейчас для входа достаточно пароля.</div><div class="row gap-8"><button class="btn btn-sm btn-primary" data-totp-on>Включить</button><button class="btn btn-sm" data-totp-later>Не сейчас</button></div></div>` : ''}
       <div class="dash-toolbar">
         <select class="select input-sm" data-role="dashboard-select" style="width:auto;min-width:230px">
           <option value="default" ${!selected ? 'selected' : ''}>Обзор (по умолчанию)</option>
@@ -158,6 +162,8 @@
         </section>`).join('')}
       </div>`;
 
+    root.querySelector('[data-totp-on]')?.addEventListener('click', () => OB.openTotpSetup(() => OB.rerender()));
+    root.querySelector('[data-totp-later]')?.addEventListener('click', () => { try { localStorage.setItem(hintKey(me), '1'); } catch { /* ignore */ } OB.rerender(); });
     root.querySelector('[data-role="dashboard-select"]').onchange = (e) => {
       try { localStorage.setItem('orbita_dash_' + me.id, e.target.value); } catch { /* ignore */ }
       render(root);

@@ -16,6 +16,7 @@
   const NAV_ICONS = { dashboard: 'dashboard', tasks: 'tasks', projects: 'folder', boards: 'board', gantt: 'gantt', calendar: 'calendar', reports: 'reports', notes: 'notes', feedback: 'info', admin: 'shield', sync: 'usb' };
 
   OB.emit = function (event) {
+    if (event === 'setup' && OB.screen !== 'totp') { renderTotpPage(); return; }
     if (event === 'unauthorized' && OB.screen === 'app' && !unauthorizedLock) {
       unauthorizedLock = true;
       OB.state = null; OB.setToken(null); OB.screen = 'auth';
@@ -60,6 +61,7 @@
         <p>${setup ? 'Настройте учётную запись администратора. Она получит полный доступ и сможет приглашать сотрудников.' : 'Войдите под своей учётной записью. Все данные хранятся на компьютере в вашей локальной сети.'}</p>
         <form class="auth-form" id="auth-form" autocomplete="on">
           ${setup ? `<div class="field"><label>Имя</label><input class="input" name="first_name" placeholder="Анна" maxlength="80" required autocomplete="given-name"></div><div class="field"><label>Фамилия</label><input class="input" name="last_name" placeholder="Смирнова" maxlength="80" autocomplete="family-name"></div>` : ''}
+          <div class="field hidden" data-code-field><label>Код из приложения или код восстановления</label><input class="input totp-code" name="code" autocomplete="one-time-code" maxlength="20" placeholder="000000"><button type="button" class="link-btn small mt-8" data-code-back>Войти под другим логином</button></div>
           <div class="field"><label>Логин</label><input class="input" name="username" value="${setup ? 'admin' : ''}" placeholder="Введите логин" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
           <div class="field"><label>Пароль</label><div style="position:relative"><input class="input" name="password" type="password" placeholder="${setup ? 'Не менее 8 символов' : 'Введите пароль'}" autocomplete="${setup ? 'new-password' : 'current-password'}" minlength="${setup ? 8 : 1}" required style="padding-right:42px"><button type="button" class="icon-btn" data-toggle-pass aria-label="Показать пароль" style="position:absolute;right:4px;top:50%;transform:translateY(-50%)">${icon('eye', 17)}</button></div></div>
           ${setup ? `<div class="field"><label>Повторите пароль</label><input class="input" name="password2" type="password" placeholder="Ещё раз" autocomplete="new-password" minlength="8" required></div>` : ''}
@@ -73,6 +75,8 @@
     const form = root.querySelector('#auth-form');
     const toggle = root.querySelector('[data-toggle-pass]');
     toggle.onclick = () => { const p = form.querySelector('[name="password"]'); p.type = p.type === 'password' ? 'text' : 'password'; toggle.innerHTML = icon(p.type === 'password' ? 'eye' : 'lock', 17); };
+    const codeField = root.querySelector('[data-code-field]'), codeInput = codeField.querySelector('input');
+    root.querySelector('[data-code-back]').onclick = () => setAuthMode('login');
     form.onsubmit = async (e) => {
       e.preventDefault(); const errBox = root.querySelector('#auth-error'); errBox.classList.add('hidden');
       const fd = new FormData(form); const username = String(fd.get('username') || '').trim(); const password = String(fd.get('password') || '');
@@ -81,18 +85,34 @@
       try {
         let res;
         if (setup) res = await OB.api('POST', '/api/setup', { username, first_name: String(fd.get('first_name') || '').trim(), last_name: String(fd.get('last_name') || '').trim(), password, device: 'desktop' });
-        else res = await OB.api('POST', '/api/auth/login', { username, password, device: 'desktop' });
-        OB.touchActivity(); OB.token = res.token; OB.setToken(res.token); OB.state = res.state; unauthorizedLock = false;
+        else res = await OB.api('POST', '/api/auth/login', { username, password, device: 'desktop', code: codeInput.value });
+        if (res.need_code) {
+          // Пароль верный: на его месте появляется поле для кода.
+          form.querySelectorAll('.field').forEach(f => f.classList.toggle('hidden', f !== codeField)); btn.disabled = false; btn.innerHTML = old; codeInput.focus(); return;
+        }
+        OB.touchActivity(); OB.setToken(res.token); unauthorizedLock = false;
+        if (res.setup) { renderTotpPage(); return; }
+        OB.state = res.state;
         if (OB.publicInfo) OB.publicInfo.setupRequired = false;
         OB.screen = 'app';
         if (!location.hash || location.hash === '#' || location.hash === '#/') location.hash = '#/dashboard';
         renderShell(); renderRoute({ scroll: true });
-        OB.success(setup ? 'Рабочее пространство создано' : 'Вход выполнен');
-      } catch (err) { errBox.textContent = err.message || 'Ошибка входа'; errBox.classList.remove('hidden'); btn.disabled = false; btn.innerHTML = old; form.querySelector('[name="password"]').focus(); }
+        if (res.recovery_left !== undefined) OB.toast(`Вы вошли по коду восстановления. Осталось кодов: ${res.recovery_left}. Если телефон потерян, попросите администратора выключить защиту и включите её заново.`, 'info', 12000);
+        else OB.success(setup ? 'Рабочее пространство создано' : 'Вход выполнен');
+      } catch (err) { errBox.textContent = err.message || 'Ошибка входа'; errBox.classList.remove('hidden'); btn.disabled = false; btn.innerHTML = old; if (codeField.classList.contains('hidden')) form.querySelector('[name="password"]').focus(); else codeInput.select(); }
     };
     setTimeout(() => (setup ? form.querySelector('[name="first_name"]') : form.querySelector('[name="username"]'))?.focus(), 80);
   }
   OB.renderAuth = setAuthMode;
+
+  /** Администратор сделал защиту обязательной: без неё дальше не пройти. */
+  function renderTotpPage() {
+    OB.screen = 'totp'; OB.state = null; OB.closeAllModals();
+    const root = document.getElementById('app');
+    root.innerHTML = `<div class="auth-page"><section class="auth-panel" style="grid-column:1/-1"><div class="auth-card"><div class="row between mb-12"><div class="eyebrow">Защита входа</div><button class="link-btn" data-totp-exit>Выйти</button></div><h2>Включите двухфакторную защиту</h2><p>Для вашей роли она обязательна: кроме пароля при входе понадобится код с телефона.</p><div data-totp-box></div></div></section></div>`;
+    root.querySelector('[data-totp-exit]').onclick = doLogout;
+    OB.mountTotp(root.querySelector('[data-totp-box]'), async () => { try { OB.state = await OB.api('GET', '/api/state'); OB.screen = 'app'; if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); } catch (e) { OB.error(e); } });
+  }
 
   OB.showOfflineImport = function () {
     OB.screen = 'offline-import';
@@ -107,7 +127,7 @@
         <button class="btn btn-primary btn-lg btn-block" id="off-import-btn">${icon('upload', 17)} Выбрать файл .orbitasync</button>
         <div class="auth-hint">${icon('info', 15)}<span>Вход по логину и паролю выполняется на компьютере с основной базой. Android-копия содержит данные только того пользователя, для которого сформирован пакет.</span></div>
         <button class="link-btn" id="off-save-log" style="margin-top:14px">Сохранить лог ошибок</button>
-        <div class="divider" style="margin-top:24px"></div><div class="muted small" style="line-height:1.65">Если телефон и компьютер находятся в одной локальной сети, проще открыть в браузере адрес сервера (например, <b>http://192.168.1.10:4380</b>) и войти под своим логином — это полноценный сетевой клиент с общей базой.</div>
+        <div class="divider" style="margin-top:24px"></div><div class="muted small" style="line-height:1.65">Если телефон и компьютер находятся в одной локальной сети, проще открыть в браузере адрес сервера (например, <b>https://192.168.1.10:4380</b>) и войти под своим логином — это полноценный сетевой клиент с общей базой.</div>
       </div></section></div>`;
     root.querySelector('#off-save-log').onclick = () => OB.log.save();
     root.querySelector('#off-import-btn').onclick = async () => {
@@ -146,6 +166,7 @@
           <div class="topbar-title" id="topbar-title">Обзор</div>
           <div class="topbar-search" id="global-search-wrap">${icon('search', 16)}<input id="global-search" placeholder="Поиск задач и проектов…" autocomplete="off" aria-label="Глобальный поиск"><span class="kbd">Ctrl K</span><div class="search-panel hidden" id="search-panel"></div></div>
           <div class="topbar-actions">
+            <button class="icon-btn" data-theme-toggle></button>
             <button class="icon-btn bell-btn" id="bell-btn" title="Уведомления">${icon('bell', 20)}<span class="bell-count hidden"></span></button>
             <a class="btn btn-sm" href="#/sync" title="USB-синхронизация">${icon('usb', 15)}<span class="sync-label">USB-обмен</span></a>
             <button class="btn btn-primary btn-sm" id="top-new-task">${icon('plus', 15)}<span class="new-task-label">Новая задача</span></button>
@@ -167,7 +188,7 @@
     root.querySelector('#top-new-task').onclick = () => OB.openTask(null);
     root.querySelector('[data-action="go-sync"]')?.addEventListener('click', () => { location.hash = '#/sync'; });
     root.querySelector('[data-action="exit-impersonation"]')?.addEventListener('click', exitImpersonation);
-    bindGlobalSearch(root);
+    bindGlobalSearch(root); OB.bindThemeToggle(root);
     updateOfflineBanner();
   }
 
@@ -219,13 +240,17 @@
   }
 
   function openProfile() {
-    const me = OB.me(); const offline = OB.mode === 'offline';
+    const me = OB.me(), admin = OB.isAdmin(); const offline = OB.mode === 'offline';
     const ref = OB.openModal({
       title: 'Профиль',
       body: `<div class="row gap-12 mb-16">${OB.avatar(me, 'xl')}<div><div style="font-size:16px;font-weight:700">${OB.esc(me.display_name)}</div><div class="muted small">@${OB.esc(me.username)} · ${OB.roleLabel(me.role)}</div>${me.email ? `<div class="muted small">${OB.esc(me.email)}</div>` : ''}</div></div>
         ${offline ? '' : `<div class="form-grid mb-8">${OB.nameFieldsHTML(me)}</div><div class="field mb-8"><label>Цвет значка</label>${OB.paletteHTML('my-color', me.color)}</div><div class="field"><label>Изображение вместо инициалов</label>${OB.avatarFieldHTML(me.avatar)}</div>
         <div class="row wrap gap-8 mt-12"><button class="btn btn-primary" data-p-save>${icon('save', 15)} Сохранить профиль</button><button class="btn" data-p-personal="${me.id}">${icon('user', 15)} Мои личные данные</button></div>
         ${!OB.isAdmin() && OB.state.personal_owner_ids.length > 1 ? `<div class="field mt-12"><label>Личные данные сотрудников, к которым вам дали доступ</label><select class="select" data-p-others>${OB.optionsHTML(OB.state.personal_owner_ids.filter(id => id !== me.id).map(id => ({ value: id, label: OB.user(id).display_name })), '', 'Выберите сотрудника')}</select></div>` : ''}<div class="divider"></div>`}
+        <div class="section-title mb-8">Оформление и карточка задачи</div>
+        <div class="field mb-8"><label>Оформление</label><select class="select" data-p-theme>${OB.optionsHTML(OB.THEMES, OB.theme())}</select></div>
+        <label class="checkbox"><input type="checkbox" data-p-comments ${me.prefs?.comments_in_details ? 'checked' : ''}><span>Показывать обсуждение задачи внизу вкладки «Детали»</span></label><div class="divider"></div>
+        ${offline ? '' : `<div class="section-title mb-8">Двухфакторная защита</div><div class="row between wrap mb-8" data-p-totp><span class="muted small grow" style="min-width:200px">${me.impersonated_by ? 'Настраивается только самим пользователем.' : me.totp ? `Включена: при входе нужен код из приложения.${admin ? '' : ' Выключить её может администратор.'}` : 'Выключена. С ней для входа, кроме пароля, нужен код с телефона.'}</span>${me.impersonated_by ? '' : !me.totp ? `<button class="btn btn-soft btn-sm" data-p-totp-on>${icon('shield', 14)} Включить</button>` : admin ? '<button class="btn btn-sm" data-p-totp-off>Выключить</button>' : ''}</div><div class="divider"></div>`}
         ${offline ? `<div class="alert alert-info mb-12">${icon('usb', 17)}<div>Вы в автономной Android-версии. Пароль и учётную запись можно изменить на компьютере с основной базой.</div></div>` : me.impersonated_by ? `<div class="alert alert-warn mb-12">${icon('shield', 17)}<div>Режим бога: вы действуете от имени пользователя <b>${OB.esc(me.display_name)}</b>. Смена пароля в этом режиме недоступна.</div></div>` : `<div class="field mb-8"><label>Текущий пароль</label><input class="input" type="password" data-p-cur autocomplete="current-password"></div><div class="field mb-8"><label>Новый пароль</label><input class="input" type="password" data-p-new placeholder="Не менее 8 символов" autocomplete="new-password"></div><div class="field"><label>Повторите новый пароль</label><input class="input" type="password" data-p-new2 autocomplete="new-password"></div><button class="btn btn-soft btn-block mt-12" data-p-change>${icon('lock', 15)} Изменить пароль</button>`}
         <div class="divider"></div><div class="row between"><span class="muted small">${offline ? 'Локальная копия на устройстве' : 'Сервер: ' + OB.esc(location.origin)}</span><button class="btn btn-danger-soft btn-sm" data-p-logout>${icon('logout', 14)} Выйти${offline ? ' / сменить данные' : ''}</button></div>`,
       onMount(el, close) {
@@ -233,6 +258,10 @@
         el.querySelector('[data-p-save]')?.addEventListener('click', async () => {
           try { await OB.api('PATCH', '/api/me', { ...OB.readNames(el), color: OB.readPalette(el, 'my-color'), avatar: OB.readAvatar(el) }); await OB.refresh(); close(); renderShell(); renderRoute(); OB.success('Профиль сохранён'); } catch (e) { OB.error(e); }
         });
+        el.querySelector('[data-p-theme]').onchange = (e) => OB.setTheme(e.target.value);
+        el.querySelector('[data-p-comments]').onchange = (e) => OB.setPrefs({ comments_in_details: e.target.checked }).catch(OB.error);
+        el.querySelector('[data-p-totp-on]')?.addEventListener('click', () => { close(); OB.openTotpSetup(() => OB.rerender()); });
+        el.querySelector('[data-p-totp-off]')?.addEventListener('click', () => { close(); OB.openTotpDisable(me, () => OB.rerender()); });
         el.querySelector('[data-p-personal]')?.addEventListener('click', () => { close(); OB.openPersonal(me.id); });
         el.querySelector('[data-p-others]')?.addEventListener('change', (e) => { const id = Number(e.target.value); if (id) { close(); OB.openPersonal(id); } });
         el.querySelector('[data-p-logout]').onclick = async () => { close(); await doLogout(); };
@@ -246,6 +275,9 @@
     });
     void ref;
   }
+
+  /** Личные настройки отображения хранятся на сервере и действуют на всех устройствах. */
+  OB.setPrefs = async function (patch) { const r = await OB.api('PATCH', '/api/me/prefs', patch); OB.me().prefs = r.prefs; };
 
   async function doLogout() {
     try { if (OB.mode !== 'offline' && OB.token) await OB.api('POST', '/api/auth/logout', {}); } catch { /* ignore */ }
@@ -326,7 +358,7 @@
       OB.publicInfo = await OB.api('GET', '/api/public');
       if (OB.publicInfo.setupRequired) { setAuthMode('setup'); return; }
       const token = OB.loadToken(); OB.token = token;
-      if (token) { try { OB.state = await OB.api('GET', '/api/state'); OB.screen = 'app'; if (OB.idleExpired()) { await doLogout(); return; } OB.touchActivity(); if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); return; } catch (e) { if (e.status !== 401) console.warn(e); OB.setToken(null); } }
+      if (token) { try { OB.state = await OB.api('GET', '/api/state'); OB.screen = 'app'; if (OB.idleExpired()) { await doLogout(); return; } OB.touchActivity(); if (!location.hash || location.hash === '#/') location.hash = '#/dashboard'; renderShell(); renderRoute({ scroll: true }); return; } catch (e) { if (OB.screen === 'totp') return; if (e.status !== 401) console.warn(e); OB.setToken(null); } }
       setAuthMode('login');
     } catch (e) {
       const root = document.getElementById('app'); root.innerHTML = `<div class="auth-page"><section class="auth-panel" style="grid-column:1/-1"><div class="auth-card"><div class="auth-mobile-brand"><span class="logo-mark"></span> Орбита</div><h2>Сервер недоступен</h2><p>${OB.esc(e.message || 'Не удалось подключиться к локальному серверу.')}</p><button class="btn btn-primary" onclick="location.reload()">Повторить</button></div></section></div>`;
