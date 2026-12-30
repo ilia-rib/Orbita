@@ -27,7 +27,7 @@ test('База 1.5.0 обновляется: уведомления и файл�
   const d = new DatabaseSync(file); dropV7(d); d.exec('PRAGMA user_version=6'); d.close();
   const db = new DB(file); assert.equal(db.migratedFrom.schema, 6);
   assert.deepEqual(db.all('SELECT kind,user_id FROM notifications').map(x => ({ ...x })), [{ kind: 'assigned', user_id: app.u.anna.id }]);
-  assert.equal(db.get('SELECT COUNT(*) AS n FROM timesheet_statuses').n, 5); assert.equal(db.all('PRAGMA foreign_key_check').length, 0); db.close();
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM timesheet_statuses').n, 6); assert.equal(db.all('PRAGMA foreign_key_check').length, 0); db.close();
 });
 
 test('Упоминания: уведомление получает тот, кому доступна запись', async (t) => {
@@ -120,7 +120,7 @@ test('Срок темы: напоминание один раз, продлен�
 test('Табель: доступ, диапазон по рабочим дням, запрет правок через 24 часа, удаление', async (t) => {
   const { ok, u, state, status, srv, admin } = await people(t), A = u.anna.token, get = (tok = admin, m = '2026-06') => ok('GET', '/api/timesheet?month=' + m, undefined, tok);
   assert.equal(await status(A, 'GET', '/api/timesheet?month=2026-06'), 403); assert.equal((await state(A)).me.can_timesheet, false); let d = await get(); const st = Object.fromEntries(d.statuses.map(s => [s.short, s]));
-  assert.deepEqual([d.settings, Object.keys(st)], [{ work_days: [1, 2, 3, 4, 5], hours: 8, special: [], periods: [], default_department_id: null }, ['Я', 'П', 'Б', 'К', 'Д']]);
+  assert.deepEqual([d.settings, Object.keys(st)], [{ work_days: [1, 2, 3, 4, 5], hours: 8, special: [], periods: [], default_department_id: null }, ['Я', 'П', 'Б', 'К', 'Д', 'О']]);
   const conf = { ...d.settings, statuses: d.statuses, editor_ids: [u.anna.id] }; await ok('PUT', '/api/timesheet/settings', conf); assert.equal(await status(A, 'PUT', '/api/timesheet/settings', conf), 403); assert.equal((await state(A)).me.can_timesheet, true); assert.equal((await get(A)).editor_ids, undefined);
   // 1 июня 2026 — понедельник: с 1 по 14 июня десять рабочих дней.
   let r = await ok('POST', '/api/timesheet/entries', { user_ids: [u.boris.id], from: '2026-06-01', to: '2026-06-14', status_id: st['К'].id, comment: 'Тула' }, A); assert.deepEqual(r, { created: 10, replaced: 0, skipped: 0, minutes: 4800 });

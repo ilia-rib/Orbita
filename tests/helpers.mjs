@@ -45,8 +45,14 @@ export function makePhone() {
   };
 }
 
+/** Возвращает базу к виду 1.7.0. */
+export function dropV9(d) {
+  d.exec('DELETE FROM timesheet_statuses WHERE vacation=1 AND id NOT IN (SELECT status_id FROM timesheet_entries); ALTER TABLE timesheet_statuses DROP COLUMN vacation; ALTER TABLE timesheet_editors DROP COLUMN can_edit;');
+}
+
 /** Возвращает базу к виду 1.6.0. */
 export function dropV8(d) {
+  dropV9(d);
   d.exec('PRAGMA foreign_keys=OFF; DROP TABLE timesheet_log; DROP TABLE recovery_codes; ALTER TABLE timesheet_statuses DROP COLUMN total; ALTER TABLE tasks DROP COLUMN show_gantt;');
   for (const c of ['totp_enabled', 'totp_secret', 'totp_last_step', 'prefs']) d.exec(`ALTER TABLE users DROP COLUMN ${c}`);
 }

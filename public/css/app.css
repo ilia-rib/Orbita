@@ -940,3 +940,18 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
 .timesheet th.total .ts-code { display: inline-grid; font-size: 11px; color: var(--c); }
 .ts-day-row, .ts-period-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px; } .ts-day-row > .input, .ts-day-row > .select, .ts-period-row > .select { width: 150px; }
 .ts-day-row .ts-cut .input, .ts-period-row .ts-rel .input { width: 74px; } .ts-day-row > .ts-note, .ts-period-row > .input { flex: 1 1 150px; width: auto; min-width: 0; } .ts-period-row .ts-abs .input { width: 140px; }
+
+/* 1.8.0: квартал, год и график отпусков */
+.timesheet.small-days tr > th:first-child, .timesheet.by-year tr > th:first-child { min-width: 160px; }
+.timesheet.small-days td button { min-width: 9px; height: 24px; font-size: 8.5px; border-radius: 0; } .timesheet.small-days td .noted { box-shadow: none; } .timesheet.small-days tbody .ts-code { padding: 0; }
+.timesheet.small-days thead th { padding: 6px 0; font-size: 9px; overflow: visible; } .timesheet.small-days thead th:not(:first-child):not(.total) { max-width: 9px; } .timesheet.small-days thead th > span:not(.ts-code), .timesheet.small-days thead th > i { display: none; }
+.timesheet.small-days thead th.monday > i { display: inline; font-style: normal; } .timesheet.small-days thead th em { position: absolute; top: 5px; left: 2px; font-size: 11px; } .timesheet.small-days thead th { padding-top: 22px; position: relative; } .timesheet.small-days thead tr > th:first-child, .timesheet.small-days thead th.total { font-size: 11.5px; }
+.timesheet.small-days thead tr > th:first-child { position: sticky; z-index: 2; padding: 22px 12px 6px; }
+.timesheet .ts-year { position: relative; min-width: 520px; width: 100%; padding: 0; } .timesheet thead .ts-year { height: 32px; }
+.ts-year button { position: absolute; top: 0; bottom: 0; border: 0; border-left: 1px solid var(--line); background: none; font: inherit; color: var(--ink-2); cursor: pointer; padding: 0; } .ts-year button:hover { background: var(--surface-3); }
+.ts-track { position: relative; height: 32px; } .by-year .ts-track { cursor: pointer; } .ts-track > i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.ts-track > i.now { width: 2px; background: var(--primary); } .ts-seg { position: absolute; top: 6px; bottom: 6px; min-width: 2px; border-radius: 3px; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
+.vac-head { text-align: center; margin-bottom: 14px; } .vac-head h2 { font-size: 19px; } .vac-table th, .vac-table td { text-align: center; } .vac-table th:nth-child(-n+2), .vac-table td:nth-child(-n+2) { text-align: left; } .vac-table thead th { white-space: normal; min-width: 92px; }
+.ts-status-row { grid-template-columns: 38px 56px minmax(90px, 1fr) auto auto auto auto; }
+@media (max-width: 640px) { .ts-status-row { grid-template-columns: 38px 56px minmax(0, 1fr) auto; } .ts-status-row > .checkbox { grid-row: 2; } .ts-status-row > .checkbox:nth-of-type(1) { grid-column: 1 / 3; } .timesheet.small-days tr > th:first-child, .timesheet.by-year tr > th:first-child { min-width: 128px; } }
+.timesheet thead th > i { font-style: normal; }

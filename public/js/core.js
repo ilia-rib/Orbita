@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.7.0';
+  OB.VERSION = '1.8.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;

@@ -35,7 +35,13 @@
     }
     return out;
   }
-  const linkHTML = (l) => `<a href="${OB.esc(l.url)}" target="_blank" rel="noopener noreferrer" ${l.article ? `class="wiki-link" title="Открыть статью в вики"` : ''}>${l.article ? OB.icon('notes', 13) : ''}${OB.esc(l.label)}</a>`;
+  // Все статьи открываются в одном окне: у него постоянное имя, поэтому связь окон (opener) здесь не отключается.
+  const WIKI_WINDOW = 'corp-wiki';
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a.wiki-link'); if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || OB.mode === 'offline') return;
+    const w = window.open(a.href, WIKI_WINDOW); if (!w) return; e.preventDefault(); try { w.focus(); } catch { /* окно изолировано */ }
+  });
+  const linkHTML = (l) => `<a href="${OB.esc(l.url)}" ${l.article ? `target="${WIKI_WINDOW}" referrerpolicy="no-referrer"` : 'target="_blank" rel="noopener noreferrer"'} ${l.article ? `class="wiki-link" title="Открыть статью в вики"` : ''}>${l.article ? OB.icon('notes', 13) : ''}${OB.esc(l.label)}</a>`;
   /** Описание одной строкой: вместо ссылок — их названия. */
   OB.briefText = (text) => { text = String(text || ''); let out = '', from = 0; for (const l of linksOf(text)) { out += text.slice(from, l.index) + l.label; from = l.index + l.length; } return out + text.slice(from); };
   /** Текст комментария в HTML: ссылки «https://…» и «[название](https://…)», упоминания. */

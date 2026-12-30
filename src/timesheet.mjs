@@ -5,7 +5,7 @@ import { isAdmin, requireAdmin } from './auth.mjs';
 import { actingAdmin, audit, getMeta, setMeta } from './db.mjs';
 
 const EDIT_MS = 24 * 3600 * 1000, MAX_DAYS = 366;
-const DEFAULTS = { work_days: [1, 2, 3, 4, 5], hours: 8, special: [], periods: [], default_department_id: null };
+const DEFAULTS = { work_days: [1, 2, 3, 4, 5], hours: 8, special: [], periods: [], default_department_id: null, heads: {}, view_all: false };
 const MAX_PERIODS = 4;
 const hoursText = (min) => (Math.round(min / 6) / 10).toLocaleString('ru-RU') + ' ч';
 const dateText = (d) => d.split('-').reverse().join('.');
@@ -24,11 +24,34 @@ function dayRange(from, to) {
   return all;
 }
 
-export function canTimesheet(db, user) { return isAdmin(user) || !!db.get('SELECT 1 AS x FROM timesheet_editors WHERE user_id=?', user.id); }
+const settingsOf = (db) => ({ ...DEFAULTS, ...parseJson(getMeta(db, 'timesheet'), {}) });
+const shiftDay = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
+/** 'edit' — ведёт табель, 'view' — только смотрит, '' — раздел закрыт. */
+export function timesheetAccess(db, user) {
+  if (isAdmin(user)) return 'edit';
+  const row = db.get('SELECT can_edit FROM timesheet_editors WHERE user_id=?', user.id);
+  return row ? (row.can_edit ? 'edit' : 'view') : settingsOf(db).view_all ? 'view' : '';
+}
+
+/**
+ * Отрезки отпуска. days — даты отпуска по порядку. Выходные без записей между ними отпуск не прерывают:
+ * табель, заполненный только по рабочим дням, даёт один отрезок. Дни считаются календарные.
+ */
+export function vacationSegments(days, isFree) {
+  const out = [];
+  for (const d of days) {
+    const last = out.at(-1); let next = last && shiftDay(last.to, 1);
+    while (next && next < d && isFree(next)) next = shiftDay(next, 1);
+    if (next === d) last.to = d; else out.push({ from: d, to: d });
+  }
+  return out.map(s => ({ ...s, days: Math.round((Date.parse(s.to) - Date.parse(s.from)) / 86400000) + 1 }));
+}
 
 export function registerTimesheet({ add }, { db }) {
-  const access = (ctx) => { if (!canTimesheet(db, ctx.user)) throw new HttpError(403, 'Табель ведут администратор и назначенные им сотрудники'); };
-  const settings = () => ({ ...DEFAULTS, ...parseJson(getMeta(db, 'timesheet'), {}) });
+  const viewable = (ctx) => { const level = timesheetAccess(db, ctx.user); if (!level) throw new HttpError(403, 'Табель открыт администратору и сотрудникам, которых он выбрал'); return level === 'edit'; };
+  const access = (ctx) => { if (!viewable(ctx)) throw new HttpError(403, 'Табель открыт вам только для просмотра'); };
+  const settings = () => settingsOf(db);
   // Срок отсчитывается от создания записи, поэтому повторные правки его не продлевают.
   const locked = (user, e) => !isAdmin(user) && Date.now() - new Date(e.created_at).getTime() >= EDIT_MS;
   const status = (id) => {
@@ -53,10 +76,11 @@ export function registerTimesheet({ add }, { db }) {
   };
   /** «Я — 4, Б — 1»: сколько дней с каким статусом. */
   const tally = (list) => { const n = new Map(); for (const e of list) { const s = statusRow(e.status_id).short; n.set(s, (n.get(s) || 0) + 1); } return [...n].map(([s, c]) => `${s} — ${c}`).join(', '); };
+  const listed = (edit) => db.all('SELECT user_id FROM timesheet_editors WHERE can_edit=?', edit).map(e => e.user_id);
   const checkUsers = (value) => { const ids = idList(value); if (!ids.length) throw new HttpError(400, 'Выберите сотрудника'); return ids; };
 
   add('GET', '/api/timesheet', (ctx) => {
-    access(ctx);
+    const canEdit = viewable(ctx), { heads: _heads, view_all: viewAll, ...conf } = settings();
     const q = ctx.url.searchParams, month = String(q.get('month') || '');
     let from = month + '-01', to = month + '-31';
     if (q.get('from')) { from = optionalDate(q.get('from'), 'Начало периода'); to = optionalDate(q.get('to'), 'Конец периода') || from; dayRange(from, to); }
@@ -66,13 +90,52 @@ export function registerTimesheet({ add }, { db }) {
     const departments = new Map();
     for (const m of db.all('SELECT department_id,user_id FROM department_members')) departments.set(m.user_id, [...(departments.get(m.user_id) || []), m.department_id]);
     return {
-      month, settings: settings(), statuses: db.all('SELECT * FROM timesheet_statuses ORDER BY position,id').map(s => ({ ...s, counts: !!s.counts, archived: !!s.archived, total: !!s.total })),
+      month, can_edit: canEdit, settings: conf, statuses: db.all('SELECT * FROM timesheet_statuses ORDER BY position,id').map(s => ({ ...s, counts: !!s.counts, archived: !!s.archived, total: !!s.total, vacation: !!s.vacation })),
       departments: db.all('SELECT id,name FROM departments ORDER BY name COLLATE NOCASE'),
       // Отключённые сотрудники остаются в тех месяцах, где у них есть записи.
       users: db.all('SELECT id,display_name,color,avatar,active FROM users WHERE active=1 OR id IN (SELECT value FROM json_each(?)) ORDER BY display_name COLLATE NOCASE', filled).map(u => ({ ...u, active: !!u.active, department_ids: departments.get(u.id) || [] })),
-      entries: entries.map(e => ({ ...e, locked: locked(ctx.user, e) })),
-      ...(isAdmin(ctx.user) ? { editor_ids: db.all('SELECT user_id FROM timesheet_editors').map(e => e.user_id) } : {}),
+      entries: entries.map(e => ({ ...e, locked: !canEdit || locked(ctx.user, e) })),
+      ...(isAdmin(ctx.user) ? { editor_ids: listed(1), viewer_ids: listed(0), view_all: viewAll } : {}),
     };
+  });
+
+  // График отпусков на год: отрезки считаются по записям табеля со статусами, отмеченными как отпуск.
+  add('GET', '/api/timesheet/vacations', (ctx) => {
+    const canEdit = viewable(ctx), year = String(ctx.url.searchParams.get('year') || ''), conf = settings();
+    if (!/^(19|20|21)\d\d$/.test(year)) throw new HttpError(400, 'Укажите год');
+    const statuses = db.all('SELECT id,name,short,color FROM timesheet_statuses WHERE vacation=1 ORDER BY position,id'), ids = new Set(statuses.map(s => s.id)), own = new Map();
+    for (const e of db.all('SELECT user_id,date,status_id FROM timesheet_entries WHERE date>=? AND date<=? ORDER BY date', `${year}-01-01`, `${year}-12-31`)) {
+      if (!own.has(e.user_id)) own.set(e.user_id, { vacation: [], filled: new Set() });
+      own.get(e.user_id).filled.add(e.date); if (ids.has(e.status_id)) own.get(e.user_id).vacation.push(e.date);
+    }
+    const members = db.all('SELECT department_id,user_id FROM department_members');
+    const users = db.all(`SELECT u.id,u.display_name,u.first_name,u.last_name,u.middle_name,u.color,u.avatar,u.active,u.role,p.data FROM users u LEFT JOIN user_personal p ON p.user_id=u.id
+      ORDER BY COALESCE(NULLIF(u.last_name,''),u.display_name) COLLATE NOCASE, u.first_name COLLATE NOCASE`).filter(u => u.active || own.get(u.id)?.vacation.length);
+    const known = new Set(users.map(u => u.id));
+    return {
+      year: Number(year), can_edit: canEdit, statuses,
+      // Кого указал администратор; пока никого — сотрудники отдела с ролью «Руководитель».
+      departments: db.all('SELECT id,name FROM departments ORDER BY name COLLATE NOCASE').map(d => ({ ...d, head_ids: (conf.heads[d.id] || members.filter(m => m.department_id === d.id && users.some(u => u.id === m.user_id && u.role === 'manager')).map(m => m.user_id)).filter(id => known.has(id)) })),
+      users: users.map((u) => {
+        const x = own.get(u.id), segments = x ? vacationSegments(x.vacation, d => !working(conf, d) && !x.filled.has(d)) : [];
+        return {
+          id: u.id, display_name: u.display_name, full_name: [u.last_name, u.first_name, u.middle_name].filter(Boolean).join(' ') || u.display_name, color: u.color, avatar: u.avatar, active: !!u.active,
+          position: parseJson(u.data, {}).position || '', department_ids: members.filter(m => m.user_id === u.id).map(m => m.department_id), segments, total: segments.reduce((n, s) => n + s.days, 0),
+        };
+      }),
+    };
+  });
+
+  add('PUT', '/api/timesheet/heads', (ctx) => {
+    requireAdmin(ctx.user);
+    const dept = db.get('SELECT id,name FROM departments WHERE id=?', parseId(ctx.body.department_id)); if (!dept) throw new HttpError(404, 'Отдел не найден');
+    const heads = idList(ctx.body.user_ids).map(id => db.get('SELECT id,display_name FROM users WHERE id=?', id)).filter(Boolean), conf = settings();
+    db.tx(() => {
+      const next = { ...conf.heads }; if (heads.length) next[dept.id] = heads.map(u => u.id); else delete next[dept.id];
+      setMeta(db, 'timesheet', JSON.stringify({ ...conf, heads: next }));
+      journal(ctx, 'settings', { details: `руководители отдела «${dept.name}»: ${heads.map(u => u.display_name).join(', ') || 'по роли'}` });
+    });
+    return { ok: true };
   });
 
   // Журнал правок: за показанный период или целиком, страницами от новых к старым.
@@ -89,11 +152,12 @@ export function registerTimesheet({ add }, { db }) {
     for (const id of ids) if (!db.get('SELECT 1 AS x FROM users WHERE id=? AND active=1', id)) throw new HttpError(400, 'Сотрудник не найден или отключён');
     const from = optionalDate(b.from, 'Дата'), to = optionalDate(b.to, 'Дата окончания') || from, all = dayRange(from, to), single = from === to;
     // Один день записывают и в выходной; в диапазоне выходные пропускаются.
-    const days = single || boolInt(b.weekends) ? all : all.filter(d => working(conf, d));
+    // Отпуск считается в календарных днях, поэтому записывается и на выходные.
+    const days = single || s.vacation || boolInt(b.weekends) ? all : all.filter(d => working(conf, d));
     if (!days.length) throw new HttpError(400, 'В выбранном периоде нет рабочих дней');
     const given = minutes(b.hours, null), comment = cleanString(b.comment, 2000), replace = !!boolInt(b.replace), ts = nowISO(), me = ctx.user.display_name;
     // Часы для одного дня записываются как указаны. В диапазоне это часы обычного дня: сокращённые уменьшаются сами.
-    const minutesOn = (date) => (given === null ? (s.counts ? norm(conf, date) : 0) : single || !s.counts ? given : Math.max(0, given - cut(conf, date)));
+    const minutesOn = (date) => (s.vacation && !single && !working(conf, date) ? 0 : given === null ? (s.counts ? norm(conf, date) : 0) : single || !s.counts ? given : Math.max(0, given - cut(conf, date)));
     return db.tx(() => {
       const out = { created: 0, replaced: 0, skipped: 0, minutes: 0 };
       for (const uid of ids) {
@@ -188,7 +252,7 @@ export function registerTimesheet({ add }, { db }) {
     const b = ctx.body, days = idList(b.work_days).filter(d => d <= 7).sort(), hours = Number(b.hours);
     if (!days.length) throw new HttpError(400, 'Отметьте хотя бы один рабочий день');
     if (!Number.isFinite(hours) || hours <= 0 || hours > 24) throw new HttpError(400, 'Рабочих часов в дне — от 0 до 24');
-    const list = (Array.isArray(b.statuses) ? b.statuses : []).map(s => ({ id: Number(s.id) || null, name: requireString(s.name, 'Название статуса', { max: 60 }), short: requireString(s.short, 'Краткое название', { max: 4 }), color: sanitizeColor(s.color), counts: boolInt(s.counts), total: boolInt(s.total) }));
+    const list = (Array.isArray(b.statuses) ? b.statuses : []).map(s => ({ id: Number(s.id) || null, name: requireString(s.name, 'Название статуса', { max: 60 }), short: requireString(s.short, 'Краткое название', { max: 4 }), color: sanitizeColor(s.color), counts: boolInt(s.counts), total: boolInt(s.total), vacation: s.vacation === undefined ? null : boolInt(s.vacation) }));
     if (!list.length) throw new HttpError(400, 'Нужен хотя бы один статус посещения');
     for (const [key, label] of [['name', 'название'], ['short', 'краткое название']]) if (new Set(list.map(s => s[key].toLowerCase())).size < list.length) throw new HttpError(400, `У статусов повторяется ${label}`);
     // Чего в запросе нет, то остаётся прежним.
@@ -196,8 +260,9 @@ export function registerTimesheet({ add }, { db }) {
     if (b.special !== undefined) next.special = readSpecial(b.special);
     if (b.periods !== undefined) next.periods = readPeriods(b.periods);
     if (b.default_department_id !== undefined) next.default_department_id = db.get('SELECT id FROM departments WHERE id=?', Number(b.default_department_id) || 0)?.id ?? null;
-    const statusText = () => JSON.stringify(db.all('SELECT name,short,color,counts,total FROM timesheet_statuses WHERE archived=0 ORDER BY position,id')), oldStatuses = statusText();
-    const editors = () => db.all('SELECT u.display_name FROM timesheet_editors e JOIN users u ON u.id=e.user_id ORDER BY u.display_name').map(x => x.display_name).join(', '), oldEditors = editors();
+    if (b.view_all !== undefined) next.view_all = !!boolInt(b.view_all);
+    const statusText = () => JSON.stringify(db.all('SELECT name,short,color,counts,total,vacation FROM timesheet_statuses WHERE archived=0 ORDER BY position,id')), oldStatuses = statusText();
+    const named = (edit) => db.all('SELECT u.display_name FROM timesheet_editors e JOIN users u ON u.id=e.user_id WHERE e.can_edit=? ORDER BY u.display_name', edit).map(x => x.display_name).join(', '), oldEditors = named(1), oldViewers = named(0);
     db.tx(() => {
       recalculate(ctx, before, next);
       setMeta(db, 'timesheet', JSON.stringify(next));
@@ -209,17 +274,20 @@ export function registerTimesheet({ add }, { db }) {
         else db.run('DELETE FROM timesheet_statuses WHERE id=?', s.id);
       }
       list.forEach((s, i) => {
-        if (s.id && db.get('SELECT 1 AS x FROM timesheet_statuses WHERE id=?', s.id)) db.run('UPDATE timesheet_statuses SET name=?,short=?,color=?,counts=?,total=?,position=?,archived=0 WHERE id=?', s.name, s.short, s.color, s.counts, s.total, i, s.id);
-        else db.run('INSERT INTO timesheet_statuses (name,short,color,counts,total,position) VALUES (?,?,?,?,?,?)', s.name, s.short, s.color, s.counts, s.total, i);
+        if (s.id && db.get('SELECT 1 AS x FROM timesheet_statuses WHERE id=?', s.id)) db.run('UPDATE timesheet_statuses SET name=?,short=?,color=?,counts=?,total=?,vacation=COALESCE(?,vacation),position=?,archived=0 WHERE id=?', s.name, s.short, s.color, s.counts, s.total, s.vacation, i, s.id);
+        else db.run('INSERT INTO timesheet_statuses (name,short,color,counts,total,vacation,position) VALUES (?,?,?,?,?,?,?)', s.name, s.short, s.color, s.counts, s.total, s.vacation ?? 0, i);
       });
-      if (b.editor_ids !== undefined) {
-        db.run('DELETE FROM timesheet_editors');
-        for (const id of idList(b.editor_ids)) if (db.get("SELECT 1 AS x FROM users WHERE id=? AND active=1 AND role<>'admin'", id)) db.run('INSERT INTO timesheet_editors (user_id) VALUES (?)', id);
+      // Кто отмечен в обоих списках, тот ведёт табель.
+      for (const [ids, edit] of [[b.viewer_ids, 0], [b.editor_ids, 1]]) {
+        if (ids === undefined) continue;
+        db.run('DELETE FROM timesheet_editors WHERE can_edit=?', edit);
+        for (const id of idList(ids)) if (db.get("SELECT 1 AS x FROM users WHERE id=? AND active=1 AND role<>'admin'", id)) db.run('INSERT INTO timesheet_editors (user_id,can_edit) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET can_edit=MAX(can_edit,excluded.can_edit)', id, edit);
       }
       const changed = (k) => JSON.stringify(before[k]) !== JSON.stringify(next[k]);
       const parts = [changed('work_days') && `рабочие дни: ${days.map(d => ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][d - 1]).join(', ')}`, changed('hours') && `часов в дне: ${before.hours} → ${hours}`,
         changed('special') && `особых дней: ${before.special.length} → ${next.special.length}`, changed('periods') && `периоды: ${next.periods.map(p => p.name).join(', ') || 'нет'}`,
-        changed('default_department_id') && 'отдел по умолчанию', statusText() !== oldStatuses && 'статусы посещения', editors() !== oldEditors && `ведут табель: ${editors() || 'только администраторы'}`].filter(Boolean);
+        changed('default_department_id') && 'отдел по умолчанию', statusText() !== oldStatuses && 'статусы посещения', named(1) !== oldEditors && `ведут табель: ${named(1) || 'только администраторы'}`,
+        (changed('view_all') || named(0) !== oldViewers) && `смотрят табель: ${next.view_all ? 'все сотрудники' : named(0) || 'никто, кроме тех, кто его ведёт'}`].filter(Boolean);
       if (parts.length) journal(ctx, 'settings', { details: parts.join('; ') });
     });
     return { ok: true };

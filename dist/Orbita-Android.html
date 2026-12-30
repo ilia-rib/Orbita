@@ -971,6 +971,21 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
 .ts-day-row, .ts-period-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px; } .ts-day-row > .input, .ts-day-row > .select, .ts-period-row > .select { width: 150px; }
 .ts-day-row .ts-cut .input, .ts-period-row .ts-rel .input { width: 74px; } .ts-day-row > .ts-note, .ts-period-row > .input { flex: 1 1 150px; width: auto; min-width: 0; } .ts-period-row .ts-abs .input { width: 140px; }
 
+/* 1.8.0: квартал, год и график отпусков */
+.timesheet.small-days tr > th:first-child, .timesheet.by-year tr > th:first-child { min-width: 160px; }
+.timesheet.small-days td button { min-width: 9px; height: 24px; font-size: 8.5px; border-radius: 0; } .timesheet.small-days td .noted { box-shadow: none; } .timesheet.small-days tbody .ts-code { padding: 0; }
+.timesheet.small-days thead th { padding: 6px 0; font-size: 9px; overflow: visible; } .timesheet.small-days thead th:not(:first-child):not(.total) { max-width: 9px; } .timesheet.small-days thead th > span:not(.ts-code), .timesheet.small-days thead th > i { display: none; }
+.timesheet.small-days thead th.monday > i { display: inline; font-style: normal; } .timesheet.small-days thead th em { position: absolute; top: 5px; left: 2px; font-size: 11px; } .timesheet.small-days thead th { padding-top: 22px; position: relative; } .timesheet.small-days thead tr > th:first-child, .timesheet.small-days thead th.total { font-size: 11.5px; }
+.timesheet.small-days thead tr > th:first-child { position: sticky; z-index: 2; padding: 22px 12px 6px; }
+.timesheet .ts-year { position: relative; min-width: 520px; width: 100%; padding: 0; } .timesheet thead .ts-year { height: 32px; }
+.ts-year button { position: absolute; top: 0; bottom: 0; border: 0; border-left: 1px solid var(--line); background: none; font: inherit; color: var(--ink-2); cursor: pointer; padding: 0; } .ts-year button:hover { background: var(--surface-3); }
+.ts-track { position: relative; height: 32px; } .by-year .ts-track { cursor: pointer; } .ts-track > i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.ts-track > i.now { width: 2px; background: var(--primary); } .ts-seg { position: absolute; top: 6px; bottom: 6px; min-width: 2px; border-radius: 3px; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; overflow: hidden; }
+.vac-head { text-align: center; margin-bottom: 14px; } .vac-head h2 { font-size: 19px; } .vac-table th, .vac-table td { text-align: center; } .vac-table th:nth-child(-n+2), .vac-table td:nth-child(-n+2) { text-align: left; } .vac-table thead th { white-space: normal; min-width: 92px; }
+.ts-status-row { grid-template-columns: 38px 56px minmax(90px, 1fr) auto auto auto auto; }
+@media (max-width: 640px) { .ts-status-row { grid-template-columns: 38px 56px minmax(0, 1fr) auto; } .ts-status-row > .checkbox { grid-row: 2; } .ts-status-row > .checkbox:nth-of-type(1) { grid-column: 1 / 3; } .timesheet.small-days tr > th:first-child, .timesheet.by-year tr > th:first-child { min-width: 128px; } }
+.timesheet thead th > i { font-style: normal; }
+
 </style>
   <style>.file-mode-note{display:none}</style>
 </head>
@@ -1141,7 +1156,7 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
 (function () {
   'use strict';
   const OB = window.Orbita = window.Orbita || {};
-  OB.VERSION = '1.7.0';
+  OB.VERSION = '1.8.0';
   OB.views = OB.views || {};
   OB.icon = OB.icon || function () { return ''; };
   OB.state = null;
@@ -1872,7 +1887,13 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
     }
     return out;
   }
-  const linkHTML = (l) => `<a href="${OB.esc(l.url)}" target="_blank" rel="noopener noreferrer" ${l.article ? `class="wiki-link" title="Открыть статью в вики"` : ''}>${l.article ? OB.icon('notes', 13) : ''}${OB.esc(l.label)}</a>`;
+  // Все статьи открываются в одном окне: у него постоянное имя, поэтому связь окон (opener) здесь не отключается.
+  const WIKI_WINDOW = 'corp-wiki';
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a.wiki-link'); if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || OB.mode === 'offline') return;
+    const w = window.open(a.href, WIKI_WINDOW); if (!w) return; e.preventDefault(); try { w.focus(); } catch { /* окно изолировано */ }
+  });
+  const linkHTML = (l) => `<a href="${OB.esc(l.url)}" ${l.article ? `target="${WIKI_WINDOW}" referrerpolicy="no-referrer"` : 'target="_blank" rel="noopener noreferrer"'} ${l.article ? `class="wiki-link" title="Открыть статью в вики"` : ''}>${l.article ? OB.icon('notes', 13) : ''}${OB.esc(l.label)}</a>`;
   /** Описание одной строкой: вместо ссылок — их названия. */
   OB.briefText = (text) => { text = String(text || ''); let out = '', from = 0; for (const l of linksOf(text)) { out += text.slice(from, l.index) + l.label; from = l.index + l.length; } return out + text.slice(from); };
   /** Текст комментария в HTML: ссылки «https://…» и «[название](https://…)», упоминания. */
@@ -2324,9 +2345,11 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
 (function () {
   'use strict';
   const OB = window.Orbita;
-  const W = 794, H = 1123, M = 56, SCALE = 2, FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  const SCALE = 2, FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
-  OB.pdfWriter = function () {
+  /** landscape — альбомные страницы с узкими полями, для таблиц. */
+  OB.pdfWriter = function ({ landscape = false } = {}) {
+    const [W, H, M] = landscape ? [1123, 794, 38] : [794, 1123, 56];
     const pages = []; let g = null, y = 0, busy = Promise.resolve();
     const font = (o) => { g.font = `${o.bold ? 700 : 400} ${o.size}px ${FONT}`; g.fillStyle = o.color || '#101828'; };
     function finish() {
@@ -2362,7 +2385,13 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
       },
       line(gap = 12) { room(gap * 2); y += gap; g.fillStyle = '#d5dbe8'; g.fillRect(M, y, W - 2 * M, 1); y += gap; },
       space(h) { y += h; },
-      keep(h) { room(h); },
+      /** Место для блока высотой h. Возвращает true, если для него началась новая страница. */
+      keep(h) { const before = pages.length, had = !!g; room(h); return !had || pages.length !== before; },
+      page() { start(); },
+      width: W - 2 * M,
+      /** Блок высотой h, который рисует fn(холст, левый край, верх). */
+      block(h, fn) { room(h); g.save(); fn(g, M, y); g.restore(); y += h; },
+      font: FONT,
       async image(url, { indent = 0, max = 300 } = {}) {
         const img = new Image(); await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('Не удалось открыть изображение')); img.src = url; });
         const k = Math.min(1, (W - 2 * M - indent) / img.naturalWidth, max / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
@@ -2389,6 +2418,158 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
         return new Blob(parts, { type: 'application/pdf' });
       },
     };
+  };
+})();
+
+</script>
+  <script>
+/* /js/timesheet-files.js */
+// Табель и график отпусков в файлах Excel и PDF, общая годовая шкала.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const LINE = '#D5DBE8', HEAD = '#EEF1F8', OFF = '#F1F3F8', DASH = '—';
+  const WEEK = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+  const col = (i) => OB.xlsxColumn(i);
+  const fmt = (d) => d.split('-').reverse().join('.');
+  const hours = (min) => Math.round(min / 6) / 10, num = (n) => n.toLocaleString('ru-RU');
+  const color = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#64748b');
+  /** Светлый оттенок цвета статуса на белом листе. */
+  const tint = (c, k = 0.22) => '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(color(c).slice(i, i + 2), 16)) * k).toString(16).padStart(2, '0')).join('');
+
+  // ---------- годовая шкала на экране ----------
+  const daysIn = (year) => (new Date(year, 1, 29).getMonth() === 1 ? 366 : 365);
+  const dayOfYear = (d) => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(d.slice(0, 4) + '-01-01T00:00:00Z')) / 86400000);
+  OB.yearMonths = (year) => Array.from({ length: 12 }, (_, i) => {
+    const key = `${year}-${String(i + 1).padStart(2, '0')}`, from = dayOfYear(key + '-01'), size = new Date(year, i + 1, 0).getDate(), n = daysIn(year);
+    return { key, month: i + 1, from, size, left: from / n * 100, width: size / n * 100 };
+  });
+  /** items: [{ from, to, color, label, title }] */
+  OB.yearTrack = (year, items, name = '') => {
+    const n = daysIn(year), today = OB.today(), now = today.slice(0, 4) === String(year) ? `<i class="now" style="left:${(dayOfYear(today) + .5) / n * 100}%"></i>` : '';
+    return `<div class="ts-track" data-year="${year}">${OB.yearMonths(year).map(m => `<i style="left:${m.left}%"></i>`).join('')}${items.map(x => { const a = dayOfYear(x.from), size = dayOfYear(x.to) - a + 1; return `<span class="ts-seg" data-seg="${x.from}" style="left:${a / n * 100}%;width:${size / n * 100}%;background:${color(x.color)}" title="${OB.esc(`${name ? name + '\n' : ''}${x.title}`)}">${size >= 7 ? OB.esc(x.label) : ''}</span>`; }).join('')}${now}</div>`;
+  };
+
+  // ---------- рисование таблиц в PDF ----------
+  function fit(g, text, width) { text = String(text); if (g.measureText(text).width <= width) return text; while (text && g.measureText(text + '…').width > width) text = text.slice(0, -1); return text + '…'; }
+  function lines(g, text, width) { const out = []; let cur = ''; for (const w of String(text).split(' ')) { const next = cur ? cur + ' ' + w : w; if (cur && g.measureText(next).width > width) { out.push(cur); cur = w; } else cur = next; } out.push(cur); return out; }
+  /** Строка таблицы. Ячейка: { v, w, align, bold, fill, color, size }. */
+  function drawRow(d, height, cells, { size = 10, wrap = false } = {}) {
+    d.block(height, (g, x, y) => {
+      for (const c of cells) {
+        if (c.fill) { g.fillStyle = c.fill; g.fillRect(x, y, c.w, height); }
+        g.strokeStyle = LINE; g.lineWidth = 0.7; g.strokeRect(x, y, c.w, height);
+        if (c.v !== undefined && c.v !== '') {
+          const s = c.size || size; g.font = `${c.bold ? 700 : 400} ${s}px ${d.font}`; g.fillStyle = c.color || '#101828'; g.textAlign = c.align || 'left'; g.textBaseline = 'middle';
+          const text = wrap ? String(c.v).split('\n').flatMap(t => lines(g, t, c.w - 4)) : [fit(g, c.v, c.w - (c.align === 'center' ? 1 : 8))], tx = c.align === 'center' ? x + c.w / 2 : x + 4, lh = s * 1.2;
+          text.forEach((t, i) => g.fillText(fit(g, t, c.w - 1), tx, y + height / 2 + (i - (text.length - 1) / 2) * lh));
+        }
+        x += c.w;
+      }
+    });
+  }
+  function drawTable(d, head, rows, options = {}) {
+    const top = () => drawRow(d, options.headHeight || 24, head, { ...options, wrap: true });
+    d.keep((options.headHeight || 24) + (options.height || 20)); top();
+    for (const r of rows) { if (d.keep(options.height || 20)) top(); drawRow(d, options.height || 20, r, options); }
+  }
+  const made = () => `Сформировано ${fmt(OB.today())}`;
+
+  // ---------- табель ----------
+  function sums(m, uid, days) {
+    const own = m.entries.filter(e => e.user_id === uid && (!days || days.has(e.date)));
+    return { days: own.filter(e => m.statuses.find(s => s.id === e.status_id)?.counts).length, hours: hours(own.reduce((n, e) => n + e.minutes, 0)), by: (id) => own.filter(e => e.status_id === id).length };
+  }
+  const model = (m) => ({ cells: new Map(m.entries.map(e => [`${e.user_id}|${e.date}`, m.statuses.find(s => s.id === e.status_id)])), totals: m.statuses.filter(s => m.entries.some(e => e.status_id === s.id) && (s.total || s.vacation)), used: m.statuses.filter(s => !s.archived || m.entries.some(e => e.status_id === s.id)) });
+  const sub = (m) => `Период: ${fmt(m.from)} — ${fmt(m.to)}${m.dept ? `. Отдел: ${m.dept}` : ''}. ${made()}`;
+
+  OB.timesheetXlsx = function (m) {
+    const { cells, totals, used } = model(m), head = { bold: true, fill: HEAD, border: LINE, align: 'center' }, first = 2, merges = [], months = [];
+    m.days.forEach((d, i) => { const key = d.slice(0, 7), last = months.at(-1); if (last?.key === key) last.to = i; else months.push({ key, from: i, to: i }); });
+    const monthRow = m.days.map((d, i) => { const x = months.find(k => k.from === i); return { v: x ? (x.to - x.from > 3 ? `${OB.MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : d.slice(5, 7)) : '', s: head }; });
+    for (const x of months) if (x.to > x.from) merges.push(`${col(first + x.from)}4:${col(first + x.to)}4`);
+    const tail = [{ v: 'Дней' }, { v: 'Часов' }, ...totals.map(s => ({ v: s.short }))].map(c => ({ ...c, s: head }));
+    for (let i = 0; i < 2; i++) merges.push(`${col(i)}4:${col(i)}6`); tail.forEach((_, i) => { const c = col(first + m.days.length + i); merges.push(`${c}4:${c}6`); });
+    const empty = tail.map(() => ({ v: '', s: head })), blank = [{ v: '', s: head }, { v: '', s: head }], day = (d, v) => ({ v, s: { ...head, size: 8, ...(m.isOff(d) ? { fill: '#DDE2EC' } : m.cut(d) ? { fill: '#FDE9C8' } : {}) } });
+    const rows = [
+      [{ v: 'Табель учёта рабочего времени', s: { bold: true, size: 14 } }], [{ v: sub(m) }], [],
+      [{ v: '№', s: head }, { v: 'Сотрудник', s: head }, ...monthRow, ...tail], [...blank, ...m.days.map(d => day(d, Number(d.slice(8)))), ...empty], [...blank, ...m.days.map(d => day(d, WEEK[new Date(d + 'T00:00:00Z').getUTCDay()])), ...empty],
+      ...m.users.map((u, i) => {
+        const t = sums(m, u.id), c = { border: LINE, align: 'center' };
+        return [{ v: i + 1, s: c }, { v: u.display_name, s: { border: LINE } }, ...m.days.map(d => { const s = cells.get(`${u.id}|${d}`); return { v: s ? s.short : '', s: { ...c, ...(s ? { bold: true, fill: tint(s.color) } : m.isOff(d) ? { fill: OFF } : {}) } }; }),
+          { v: t.days, s: { ...c, bold: true } }, { v: t.hours, s: { ...c, bold: true } }, ...totals.map(s => ({ v: t.by(s.id), s: c }))];
+      }),
+      [], [null, { v: 'Обозначения', s: { bold: true } }], ...used.map(s => [{ v: s.short, s: { bold: true, fill: tint(s.color), align: 'center' } }, { v: s.name }]),
+    ];
+    return OB.makeXlsx([{ name: 'Табель', cols: [5, 32, ...m.days.map(() => 3.6), 7, 8, ...totals.map(() => 6)], rows, merges, freeze: { row: 6, col: 2 } }]);
+  };
+
+  OB.timesheetPdf = async function (m) {
+    const { cells, totals, used } = model(m), d = OB.pdfWriter({ landscape: true }), months = [...new Set(m.days.map(x => x.slice(0, 7)))], name = 190, small = 42;
+    d.text('Табель учёта рабочего времени', { size: 20, bold: true }); d.text(sub(m), { size: 11.5, color: '#475467', gap: 4 });
+    d.text(used.map(s => `${s.short} — ${s.name}`).join('   '), { size: 11, gap: 8 });
+    const tail = (t) => [{ v: num(t.days), w: small, align: 'center', bold: true }, { v: num(t.hours), w: small + 8, align: 'center', bold: true }, ...totals.map(s => ({ v: String(t.by(s.id)), w: 28, align: 'center' }))];
+    const tailHead = [{ v: 'Дней', w: small }, { v: 'Часов', w: small + 8 }, ...totals.map(s => ({ v: s.short, w: 28 }))].map(c => ({ ...c, align: 'center', bold: true, fill: HEAD }));
+    const w = (d.width - name - tailHead.reduce((n, c) => n + c.w, 0)) / 31;
+    for (const month of months) {
+      const days = m.days.filter(x => x.startsWith(month)), set = new Set(days); d.keep(90); d.text(`${OB.MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`, { size: 13, bold: true });
+      drawTable(d, [{ v: 'Сотрудник', w: name, bold: true, fill: HEAD }, ...days.map(x => ({ v: `${Number(x.slice(8))}\n${WEEK[new Date(x + 'T00:00:00Z').getUTCDay()]}`, w, align: 'center', bold: true, size: 8.5, fill: m.isOff(x) ? '#DDE2EC' : m.cut(x) ? '#FDE9C8' : HEAD })), ...tailHead],
+        m.users.map(u => [{ v: u.display_name, w: name }, ...days.map(x => { const s = cells.get(`${u.id}|${x}`); return { v: s ? s.short : '', w, align: 'center', bold: true, fill: s ? tint(s.color) : m.isOff(x) ? OFF : undefined }; }), ...tail(sums(m, u.id, set))]), { headHeight: 28 });
+      d.space(14);
+    }
+    if (months.length > 1) { d.keep(90); d.text('Итого за период', { size: 13, bold: true }); drawTable(d, [{ v: 'Сотрудник', w: name + 60, bold: true, fill: HEAD }, ...tailHead], m.users.map(u => [{ v: u.display_name, w: name + 60 }, ...tail(sums(m, u.id))])); }
+    return d.blob();
+  };
+
+  // ---------- график отпусков ----------
+  const ORDER = ['первая', 'вторая', 'третья', 'четвёртая', 'пятая', 'шестая', 'седьмая', 'восьмая', 'девятая', 'десятая'];
+  /** Столбцы и строки таблицы: пар «дата — дней» столько, сколько отрезков у сотрудника с самым дробным отпуском. */
+  OB.vacationTable = function (v) {
+    const parts = Math.max(1, ...v.users.map(u => u.segments.length)), pairs = Array.from({ length: parts }, (_, i) => i);
+    return {
+      parts, head: ['ФИО сотрудника', 'Должность', 'Количество календарных дней отпуска', ...pairs.flatMap(i => [`Дата отпуска ${ORDER[i] || i + 1}`, 'Количество дней отпуска'])],
+      rows: v.users.map(u => [u.full_name, u.position || DASH, u.total || DASH, ...pairs.flatMap(i => (u.segments[i] ? [{ date: u.segments[i].from }, u.segments[i].days] : [DASH, DASH]))]),
+    };
+  };
+  const vacTitle = (v) => `График отпусков на ${v.year} год`, plain = (x) => (x && x.date ? fmt(x.date) : String(x));
+
+  OB.vacationsXlsx = function (v, mode) {
+    const head = { bold: true, fill: HEAD, border: LINE, align: 'center', wrap: true }, c = { border: LINE, align: 'center' }, left = { border: LINE };
+    const top = [[{ v: vacTitle(v), s: { bold: true, size: 14 } }], [{ v: `Отдел: ${v.dept}` }], [{ v: `Руководители: ${v.heads}` }], []];
+    if (mode === 'table') {
+      const t = OB.vacationTable(v);
+      return OB.makeXlsx([{ name: `Отпуска ${v.year}`, cols: [34, 26, 14, ...Array(t.parts).fill([14, 13]).flat()], rows: [...top, t.head.map(x => ({ v: x, s: head })), ...t.rows.map(r => r.map((x, i) => (x.date ? { date: x.date, s: c } : { v: x, s: i < 2 ? left : c })))], freeze: { row: 5, col: 1 } }]);
+    }
+    const months = OB.yearMonths(v.year), n = daysIn(v.year), first = 2, busy = (u) => { const a = Array(n).fill(false); for (const s of u.segments) for (let i = dayOfYear(s.from); i <= dayOfYear(s.to); i++) a[i] = true; return a; };
+    const row = Array.from({ length: n }, () => ({ v: '', s: head })), days = [], merges = ['A5:A6', 'B5:B6'];
+    for (const m of months) { row[m.from] = { v: OB.MONTHS[m.month - 1], s: head }; merges.push(`${col(first + m.from)}5:${col(first + m.from + m.size - 1)}5`); for (let i = 1; i <= m.size; i++) days.push({ v: i, s: { ...head, wrap: false, size: 7 } }); }
+    return OB.makeXlsx([{
+      name: `Отпуска ${v.year}`, cols: [34, 8, ...Array(n).fill(2.4)], merges, freeze: { row: 6, col: 2 },
+      rows: [...top, [{ v: 'ФИО сотрудника', s: head }, { v: 'Дней', s: head }, ...row], [{ v: '', s: head }, { v: '', s: head }, ...days], ...v.users.map(u => [{ v: u.full_name, s: left }, { v: u.total || DASH, s: c }, ...busy(u).map(b => ({ v: '', s: b ? { fill: v.color, border: LINE } : { border: LINE } }))])],
+    }]);
+  };
+
+  OB.vacationsPdf = async function (v, mode) {
+    const d = OB.pdfWriter({ landscape: true });
+    d.text(vacTitle(v), { size: 20, bold: true }); d.text(`Отдел: ${v.dept}`, { size: 12.5 }); d.text(`Руководители: ${v.heads}`, { size: 12.5, gap: 10 });
+    const h = (x, w, align = 'center') => ({ v: x, w, align, bold: true, fill: HEAD });
+    if (mode === 'table') {
+      const t = OB.vacationTable(v), want = [190, 150, 90, ...Array(t.parts).fill([82, 76]).flat()], sum = want.reduce((a, b) => a + b, 0), k = d.width / sum, widths = want.map(w => w * k), size = Math.max(5.5, Math.min(11, 11 * k));
+      drawTable(d, t.head.map((x, i) => h(x, widths[i], i < 2 ? 'left' : 'center')), t.rows.map(r => r.map((x, i) => ({ v: plain(x), w: widths[i], align: i < 2 ? 'left' : 'center' }))), { size, headHeight: 58, height: 22 });
+    } else {
+      const name = 190, total = 44, w = d.width - name - total, n = daysIn(v.year), months = OB.yearMonths(v.year), head = () => drawRow(d, 22, [h('ФИО сотрудника', name, 'left'), h('Дней', total), ...months.map(m => h(OB.MONTHS[m.month - 1], w * m.size / n))], { size: 10 });
+      d.keep(60); head();
+      for (const u of v.users) {
+        if (d.keep(24)) head();
+        d.block(24, (g, x, y) => {
+          g.font = `400 11px ${d.font}`; g.textBaseline = 'middle'; g.fillStyle = '#101828'; g.fillText(fit(g, u.full_name, name - 8), x + 4, y + 12); g.textAlign = 'center'; g.fillText(String(u.total || DASH), x + name + total / 2, y + 12);
+          g.strokeStyle = LINE; g.lineWidth = .7; g.strokeRect(x, y, name, 24); g.strokeRect(x + name, y, total, 24); for (const m of months) g.strokeRect(x + name + total + w * m.from / n, y, w * m.size / n, 24);
+          for (const s of u.segments) { const a = x + name + total + w * dayOfYear(s.from) / n, size = w * s.days / n; g.fillStyle = color(v.color); g.fillRect(a, y + 5, size, 14); if (s.days >= 7) { g.fillStyle = '#fff'; g.font = `700 9.5px ${d.font}`; g.fillText(String(s.days), a + size / 2, y + 12.5); } }
+        });
+      }
+    }
+    d.space(8); d.text(made(), { size: 10.5, color: '#667085' });
+    return d.blob();
   };
 })();
 
@@ -4849,7 +5030,8 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
   'use strict';
   const OB = window.Orbita;
   const WEEK = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
-  const state = { month: null, period: null, data: null, key: null, version: null, owner: null, dept: null, search: '', seq: 0, log: null, logAll: false };
+  const VIEWS = [['month', 'Месяц', 1], ['quarter', 'Квартал', 3], ['year', 'Год', 12]];
+  const state = { view: 'month', month: null, period: null, data: null, key: null, version: null, owner: null, dept: null, search: '', seq: 0, log: null, logAll: false };
   const pad = (n) => String(n).padStart(2, '0');
   const weekday = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d).getDay() || 7; };
   const hours = (min) => (Math.round(min / 6) / 10).toLocaleString('ru-RU');
@@ -4863,8 +5045,15 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
   function range() {
     const p = state.period, end = lastDay(state.month), day = (n) => `${state.month}-${pad(Math.min(n, end))}`;
     if (p && p.kind === 'abs') return { from: p.from, to: p.to };
-    return p ? { from: day(p.from_day), to: day(p.to_day || end) } : { from: day(1), to: day(end) };
+    if (p) return { from: day(p.from_day), to: day(p.to_day || end) };
+    const [y, m] = state.month.split('-').map(Number), n = VIEWS.find(v => v[0] === state.view)[2], first = Math.floor((m - 1) / n) * n + 1, last = `${y}-${pad(first + n - 1)}`;
+    return { from: `${y}-${pad(first)}-01`, to: `${last}-${lastDay(last)}` };
   }
+  const title = (span) => {
+    const [y, m] = state.month.split('-').map(Number); if (state.period) return `${fullDate(span.from)} — ${fullDate(span.to)}`;
+    return state.view === 'year' ? `${y} год` : state.view === 'quarter' ? `${Math.ceil(m / 3)} квартал ${y}` : `${OB.MONTHS[m - 1]} ${y}`;
+  };
+  const canEdit = () => state.data.can_edit !== false;
   const listDays = ({ from, to }) => { const out = []; for (let d = from; d <= to && out.length < 366; d = OB.toDateStr(OB.addDays(d, 1))) out.push(d); return out; };
   const rangeKey = () => { const { from, to } = range(); return `${from}|${to}`; };
   const special = (d) => (state.data.settings.special || []).find(x => x.date === d);
@@ -4889,36 +5078,53 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
 
   function render(root) {
     // Данные прежнего пользователя не должны мелькнуть после смены входа.
-    if (state.owner !== OB.me().id) { Object.assign(state, { owner: OB.me().id, data: null, dept: null, period: null, log: null }); }
+    if (state.owner !== OB.me().id) { Object.assign(state, { owner: OB.me().id, data: null, dept: null, period: null, log: null, view: 'month', vacations: null }); }
     if (!state.month) state.month = OB.today().slice(0, 7);
+    if (state.vacations) { OB.renderVacations(root, state, { back() { state.vacations = null; render(root); }, openRange }); return; }
     if (state.data) draw(root); else root.innerHTML = '<div data-timesheet class="muted">Загрузка…</div>';
     if (!state.data || state.key !== rangeKey() || state.version !== OB.state.version) load(root);
   }
 
   function draw(root) {
-    const { data } = state, admin = OB.isAdmin(), [y, m] = state.month.split('-').map(Number), ready = state.key === rangeKey(), today = OB.today();
-    const span = range(), days = listDays(span), totals = data.statuses.filter(s => s.total && (!s.archived || data.entries.some(e => e.status_id === s.id))), months = new Set(days.map(d => d.slice(0, 7))).size > 1, absolute = state.period?.kind === 'abs', q = state.search.trim().toLowerCase();
+    const { data } = state, admin = OB.isAdmin(), edit = canEdit(), ready = state.key === rangeKey(), today = OB.today();
+    const span = range(), days = listDays(span), totals = data.statuses.filter(s => s.total && (!s.archived || data.entries.some(e => e.status_id === s.id))), months = new Set(days.map(d => d.slice(0, 7))).size > 1, absolute = state.period?.kind === 'abs', year = !state.period && state.view === 'year', small = !year && days.length > 45, unit = state.view === 'year' ? ['Предыдущий год', 'Следующий год'] : state.view === 'quarter' ? ['Предыдущий квартал', 'Следующий квартал'] : ['Предыдущий месяц', 'Следующий месяц'], q = state.search.trim().toLowerCase();
     const users = data.users.filter(u => (!state.dept || u.department_ids.includes(Number(state.dept))) && (!q || u.display_name.toLowerCase().includes(q)));
     const cells = new Map(ready ? data.entries.map(e => [`${e.user_id}|${e.date}`, e]) : []), scroll = root.querySelector('.timesheet-scroll')?.scrollLeft || 0;
-    root.innerHTML = `<div data-timesheet><div class="page-head"><div><h1>Табель учёта рабочего времени</h1><div class="desc">Нажмите на день сотрудника, чтобы добавить или изменить запись. ${admin ? '' : 'Свои записи можно исправить в течение 24 часов, дальше — через администратора.'}</div></div>
-        <div class="page-actions">${admin ? `<button class="btn" data-ts-settings>${OB.icon('settings', 15)} Настройки</button><button class="btn" data-ts-remove>${OB.icon('trash', 15)} Удалить</button>` : ''}<button class="btn btn-primary" data-ts-add>${OB.icon('plus', 16)} Добавить</button></div></div>
-      <div class="filter-bar"><div class="row gap-4"><button class="btn btn-sm" data-ts-shift="-1" aria-label="Предыдущий месяц">${OB.icon('chevronLeft', 15)}</button><b class="timesheet-month" data-ts-title>${absolute || state.period ? `${OB.fmtDate(span.from, { year: true })} — ${OB.fmtDate(span.to, { year: true })}` : `${OB.MONTHS[m - 1]} ${y}`}</b><button class="btn btn-sm" data-ts-shift="1" aria-label="Следующий месяц">${OB.icon('chevronRight', 15)}</button></div>
-        <div class="row gap-4 wrap"><button class="btn btn-sm ${!state.period && state.month === today.slice(0, 7) ? 'btn-soft' : ''}" data-ts-today>Текущий месяц</button>${data.settings.periods.map((p, i) => `<button class="btn btn-sm ${state.period?.name === p.name ? 'btn-soft' : ''}" data-ts-period="${i}" title="${OB.esc(periodText(p))}">${OB.esc(p.name)}</button>`).join('')}</div><select class="select" data-ts-dept aria-label="Отдел">${OB.optionsHTML(data.departments.map(d => ({ value: d.id, label: d.name })), state.dept, 'Все отделы')}</select>
+    root.innerHTML = `<div data-timesheet><div class="page-head"><div><h1>Табель учёта рабочего времени</h1><div class="desc">${!edit ? 'Табель открыт вам для просмотра.' : year ? 'Нажмите на месяц, чтобы открыть его и изменить записи.' : `Нажмите на день сотрудника, чтобы добавить или изменить запись. ${admin ? '' : 'Свои записи можно исправить в течение 24 часов, дальше — через администратора.'}`}</div></div>
+        <div class="page-actions">${admin ? `<button class="btn" data-ts-settings>${OB.icon('settings', 15)} Настройки</button><button class="btn" data-ts-remove>${OB.icon('trash', 15)} Удалить</button>` : ''}<button class="btn" data-ts-vacations>${OB.icon('calendar', 15)} График отпусков</button><button class="btn" data-ts-file>${OB.icon('download', 15)} Сохранить в файл</button>${edit ? `<button class="btn btn-primary" data-ts-add>${OB.icon('plus', 16)} Добавить</button>` : ''}</div></div>
+      <div class="filter-bar"><div class="row gap-4"><button class="btn btn-sm" data-ts-shift="-1" aria-label="${unit[0]}">${OB.icon('chevronLeft', 15)}</button><b class="timesheet-month" data-ts-title>${title(span)}</b><button class="btn btn-sm" data-ts-shift="1" aria-label="${unit[1]}">${OB.icon('chevronRight', 15)}</button></div>
+        <div class="segmented">${VIEWS.map(([k, label]) => `<button data-ts-view="${k}" class="${!state.period && state.view === k ? 'active' : ''}">${label}</button>`).join('')}</div>
+        <div class="row gap-4 wrap"><button class="btn btn-sm ${!state.period && state.view === 'month' && state.month === today.slice(0, 7) ? 'btn-soft' : ''}" data-ts-today>Текущий месяц</button>${data.settings.periods.map((p, i) => `<button class="btn btn-sm ${state.period?.name === p.name ? 'btn-soft' : ''}" data-ts-period="${i}" title="${OB.esc(periodText(p))}">${OB.esc(p.name)}</button>`).join('')}</div><select class="select" data-ts-dept aria-label="Отдел">${OB.optionsHTML(data.departments.map(d => ({ value: d.id, label: d.name })), state.dept, 'Все отделы')}</select>
         <div class="search-box"><span class="icon">${OB.icon('search', 15)}</span><input class="input" data-ts-search placeholder="Найти сотрудника…" value="${OB.esc(state.search)}"></div></div>
       <div class="row gap-12 wrap mb-12 small">${statuses().map(s => `<span class="row gap-6"><span class="ts-code" style="${codeStyle(s)}">${OB.esc(s.short)}</span>${OB.esc(s.name)}</span>`).join('')}</div>
-      ${users.length ? `<div class="card timesheet-scroll"><table class="timesheet"><thead><tr><th>Сотрудник</th>${days.map((d, i) => `<th class="${off(d)} ${d === today ? 'today' : ''}" data-ts-day-head="${d}" title="${OB.esc(specialText(special(d)))}">${months && (!i || d.endsWith('-01')) ? `<em>${OB.MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)}</em>` : ''}${Number(d.slice(8))}<span>${WEEK[weekday(d) - 1]}</span></th>`).join('')}<th class="total">Дней</th><th class="total">Часов</th>${totals.map(s => `<th class="total" title="${OB.esc(`${s.name}: дней за период`)}"><span class="ts-code" style="${codeStyle(s)}">${OB.esc(s.short)}</span></th>`).join('')}</tr></thead><tbody>
-        ${users.map(u => { const own = days.map(d => cells.get(`${u.id}|${d}`)).filter(Boolean); return `<tr><th><span class="row gap-6">${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span></span></th>${days.map(d => { const e = cells.get(`${u.id}|${d}`), s = e && statusOf(e.status_id); return `<td class="${off(d)} ${d === today ? 'today' : ''}"><button type="button" data-ts-user="${u.id}" data-ts-date="${d}" ${e ? `data-ts-entry="${e.id}" class="ts-code ${e.comment ? 'noted' : ''}" style="${codeStyle(s)}" title="${OB.esc(`${s.name}, ${hours(e.minutes)} ч${e.comment ? '\n' + e.comment : ''}`)}"` : ''} aria-label="${OB.esc(`${u.display_name}, ${OB.fmtDate(d)}: ${e ? s.name : 'нет записи'}`)}">${e ? OB.esc(s.short) : ''}</button></td>`; }).join('')}<td class="total" data-ts-days>${own.filter(e => statusOf(e.status_id).counts).length}</td><td class="total" data-ts-hours>${hours(own.reduce((n, e) => n + e.minutes, 0))}</td>${totals.map(s => `<td class="total" data-ts-total="${s.id}">${own.filter(e => e.status_id === s.id).length || ''}</td>`).join('')}</tr>`; }).join('')}
+      ${users.length ? `<div class="card timesheet-scroll"><table class="timesheet ${year ? 'by-year' : small ? 'small-days' : ''}"><thead><tr><th>Сотрудник</th>${year ? `<th class="ts-year">${monthsHead(state.month.slice(0, 4))}</th>` : days.map((d, i) => `<th class="${off(d)} ${d === today ? 'today' : ''} ${weekday(d) === 1 ? 'monday' : ''}" data-ts-day-head="${d}" title="${OB.esc(specialText(special(d)))}">${months && (!i || d.endsWith('-01')) ? `<em>${OB.MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)}</em>` : ''}<i>${Number(d.slice(8))}</i><span>${WEEK[weekday(d) - 1]}</span></th>`).join('')}<th class="total">Дней</th><th class="total">Часов</th>${totals.map(s => `<th class="total" title="${OB.esc(`${s.name}: дней за период`)}"><span class="ts-code" style="${codeStyle(s)}">${OB.esc(s.short)}</span></th>`).join('')}</tr></thead><tbody>
+        ${users.map(u => { const own = days.map(d => cells.get(`${u.id}|${d}`)).filter(Boolean); return `<tr><th><span class="row gap-6">${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span></span></th>${year ? `<td class="ts-year">${OB.yearTrack(state.month.slice(0, 4), runs(own, days), u.display_name)}</td>` : days.map(d => { const e = cells.get(`${u.id}|${d}`), s = e && statusOf(e.status_id); return `<td class="${off(d)} ${d === today ? 'today' : ''}"><button type="button" data-ts-user="${u.id}" data-ts-date="${d}" ${e ? `data-ts-entry="${e.id}" class="ts-code ${e.comment ? 'noted' : ''}" style="${codeStyle(s)}" title="${OB.esc(`${s.name}, ${hours(e.minutes)} ч${e.comment ? '\n' + e.comment : ''}`)}"` : ''} aria-label="${OB.esc(`${u.display_name}, ${OB.fmtDate(d)}: ${e ? s.name : 'нет записи'}`)}">${e ? OB.esc(s.short) : ''}</button></td>`; }).join('')}<td class="total" data-ts-days>${own.filter(e => statusOf(e.status_id).counts).length}</td><td class="total" data-ts-hours>${hours(own.reduce((n, e) => n + e.minutes, 0))}</td>${totals.map(s => `<td class="total" data-ts-total="${s.id}">${own.filter(e => e.status_id === s.id).length || ''}</td>`).join('')}</tr>`; }).join('')}
       </tbody></table></div>` : OB.emptyState('users', 'Сотрудники не найдены', 'Измените отдел или поисковый запрос.')}
-      <details class="card card-pad mt-16" data-ts-log ${state.log ? 'open' : ''}><summary><b>Журнал правок</b> <span class="muted small">кто, что и когда менял в табеле</span></summary><div data-ts-log-body class="mt-12"></div></details></div>`;
+      ${edit ? `<details class="card card-pad mt-16" data-ts-log ${state.log ? 'open' : ''}><summary><b>Журнал правок</b> <span class="muted small">кто, что и когда менял в табеле</span></summary><div data-ts-log-body class="mt-12"></div></details>` : ''}</div>`;
     const table = root.querySelector('.timesheet-scroll'); if (table) table.scrollLeft = scroll;
     const on = (sel, fn) => root.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
-    const logBox = root.querySelector('[data-ts-log]'); logBox.addEventListener('toggle', () => { if (logBox.open === !!state.log) return; state.log = logBox.open ? { entries: null } : null; if (state.log) loadLog(root); }); drawLog(root);
-    on('[data-ts-shift]', (b) => { if (absolute) { state.month = (b.dataset.tsShift < 0 ? span.from : span.to).slice(0, 7); state.period = null; } shift(Number(b.dataset.tsShift)); render(root); }); on('[data-ts-today]', () => { state.period = null; state.month = today.slice(0, 7); render(root); });
+    const logBox = root.querySelector('[data-ts-log]'); logBox?.addEventListener('toggle', () => { if (logBox.open === !!state.log) return; state.log = logBox.open ? { entries: null } : null; if (state.log) loadLog(root); }); drawLog(root);
+    on('[data-ts-shift]', (b) => { if (absolute) { state.month = (b.dataset.tsShift < 0 ? span.from : span.to).slice(0, 7); state.period = null; } shift(Number(b.dataset.tsShift) * (state.period ? 1 : VIEWS.find(v => v[0] === state.view)[2])); render(root); }); on('[data-ts-today]', () => { state.period = null; state.view = 'month'; state.month = today.slice(0, 7); render(root); });
+    on('[data-ts-view]', (b) => { state.period = null; state.view = b.dataset.tsView; render(root); });
+    const openMonth = (month) => { state.period = null; state.view = 'month'; state.month = month; render(root); };
+    on('[data-ts-month]', (b) => openMonth(b.dataset.tsMonth));
+    root.querySelectorAll('.timesheet .ts-track[data-year]').forEach(t => t.onclick = (e) => { const r = t.getBoundingClientRect(), [first] = days; openMonth(OB.toDateStr(OB.addDays(first, Math.min(days.length - 1, Math.max(0, Math.floor((e.clientX - r.left) / r.width * days.length))))).slice(0, 7)); });
+    on('[data-ts-vacations]', () => { state.vacations = { year: Number(state.month.slice(0, 4)), mode: 'table', data: null }; render(root); }); on('[data-ts-file]', () => openFile(root));
     on('[data-ts-period]', (b) => { state.period = data.settings.periods[Number(b.dataset.tsPeriod)]; state.month = today.slice(0, 7); render(root); });
     on('[data-ts-add]', () => openAdd(root, {})); on('[data-ts-remove]', () => openRemove(root)); on('[data-ts-settings]', () => openSettings(root));
-    on('[data-ts-date]', (b) => { const e = data.entries.find(x => x.id === Number(b.dataset.tsEntry)); if (e) openEntry(root, e); else openAdd(root, { user: Number(b.dataset.tsUser), date: b.dataset.tsDate }); });
+    on('[data-ts-date]', (b) => { const e = data.entries.find(x => x.id === Number(b.dataset.tsEntry)); if (e) openEntry(root, e); else if (edit) openAdd(root, { user: Number(b.dataset.tsUser), date: b.dataset.tsDate }); });
     root.querySelector('[data-ts-dept]').onchange = (e) => { state.dept = e.target.value; draw(root); };
     root.querySelector('[data-ts-search]').oninput = OB.debounce((e) => { state.search = e.target.value; draw(root); const i = root.querySelector('[data-ts-search]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250);
+  }
+  const monthsHead = (year) => OB.yearMonths(year).map(m => `<button type="button" data-ts-month="${m.key}" style="left:${m.left}%;width:${m.width}%" title="Открыть месяц">${OB.MONTHS[m.month - 1].slice(0, 3)}</button>`).join('');
+  /** Подряд идущие дни с одним статусом. Выходные без записей полосу не разрывают. */
+  function runs(own, days) {
+    const by = new Map(own.map(e => [e.date, e])), out = []; let cur = null, gap = 0;
+    for (const d of days) {
+      const e = by.get(d);
+      if (e && cur && cur.id === e.status_id) { cur.to = d; cur.count++; gap = 0; } else if (e) { cur = { id: e.status_id, from: d, to: d, count: 1 }; out.push(cur); gap = 0; } else if (cur && (!isOff(d) || ++gap > 10)) cur = null;
+    }
+    return out.map(r => { const s = statusOf(r.id); return { from: r.from, to: r.to, color: s.color, label: s.short, title: `${s.name}: ${fullDate(r.from)}${r.to !== r.from ? ' — ' + fullDate(r.to) : ''}, записей: ${r.count}` }; });
   }
   const off = (d) => `${isOff(d) ? 'off' : ''} ${cut(d) ? 'short' : ''}`;
   const periodText = (p) => (p.kind === 'abs' ? `С ${fullDate(p.from)} по ${fullDate(p.to)}` : `С ${p.from_day} числа ${p.to_day ? `по ${p.to_day}` : 'до конца месяца'}`);
@@ -4977,6 +5183,33 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
     });
   }
 
+  // ---------- сохранение в файл ----------
+  function openFile(root) {
+    const { from, to } = range(), people = shownPeople(), items = state.data.users.map(u => ({ value: u.id, label: u.display_name, html: `${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span>` }));
+    OB.openModal({
+      title: 'Сохранить табель в файл', size: 'md',
+      body: `<div class="form-grid"><div class="field span-2"><label>Сотрудники <span class="req">*</span></label>${OB.pickerHTML('ts-users', items, people.map(u => u.id), { empty: 'Выберите одного или нескольких' })}${pickShown(people)}</div>
+        <div class="field"><label>Начало периода <span class="req">*</span></label><input type="date" class="input" data-ts-from value="${from}"></div><div class="field"><label>Конец периода <span class="req">*</span></label><input type="date" class="input" data-ts-to value="${to}"></div>
+        <div class="field span-2"><label>Формат</label><select class="select" data-ts-format><option value="xlsx">Excel (.xlsx)</option><option value="pdf">PDF</option></select></div></div><div class="muted small mt-12">Период может быть прошедшим или будущим, до года.</div>`,
+      footer: `<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-ts-save>${OB.icon('download', 15)} Сохранить</button>`,
+      onMount(el, close) {
+        const get = (k) => el.querySelector(`[data-ts-${k}]`); bindShown(el, people);
+        get('save').onclick = async (e) => {
+          const ids = OB.readPicker(el, 'ts-users') || [], a = get('from').value, b = get('to').value, format = get('format').value;
+          if (!ids.length || !a || !b) { OB.toast(ids.length ? 'Укажите начало и конец периода' : 'Выберите сотрудников', 'error'); return; }
+          e.target.disabled = true;
+          try {
+            const data = await OB.api('GET', `/api/timesheet?from=${a}&to=${b}`), chosen = state.data.users.filter(u => ids.includes(u.id));
+            const model = { from: a, to: b, days: listDays({ from: a, to: b }), users: chosen, entries: data.entries.filter(x => ids.includes(x.user_id)), statuses: data.statuses, isOff, cut, dept: state.data.departments.find(d => String(d.id) === state.dept)?.name || '' };
+            OB.download(`Табель ${a} — ${b}.${format}`, format === 'pdf' ? await OB.timesheetPdf(model) : OB.timesheetXlsx(model)); close();
+          } catch (err) { e.target.disabled = false; OB.error(err); }
+        };
+      },
+    });
+  }
+  /** Показывает в табеле месяц, с которого начинается отпуск. */
+  function openRange(root, date) { state.vacations = null; state.period = null; state.view = 'month'; state.month = date.slice(0, 7); render(root); }
+
   function openAdd(root, { user, date }) {
     const conf = state.data.settings, { from: first, to: last } = range(), today = OB.today(), start = date || (today >= first && today <= last ? today : first), people = shownPeople().filter(u => u.active);
     const items = state.data.users.filter(u => u.active).map(u => ({ value: u.id, label: u.display_name, html: `${OB.avatar(u, 'sm')}<span>${OB.esc(u.display_name)}</span>` }));
@@ -4991,12 +5224,13 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
       onMount(el, close) {
         const get = (k) => el.querySelector(`[data-ts-${k}]`);
         const counting = () => !!statuses().find(x => x.id === Number(get('status').value))?.counts;
+        const vacation = () => !!statuses().find(x => x.id === Number(get('status').value))?.vacation;
         const preview = () => {
           const from = get('from').value, to = get('to').value || from, per = Number(get('hours').value) || 0;
           if (!from || to < from) { get('preview').textContent = from ? 'Конец периода раньше начала.' : 'Укажите дату.'; return; }
-          const single = from === to, days = single ? [from] : listDays({ from, to }).filter(d => !isOff(d)), short = single || !counting() ? [] : days.filter(cut), n = OB.readPicker(el, 'ts-users')?.length || 0;
-          const total = days.reduce((sum, d) => sum + (single || !counting() ? per : Math.max(0, per - cut(d) / 60)), 0), mark = single ? specialText(special(from)) : '';
-          get('preview').textContent = `${single ? fullDate(from) : `Рабочих дней: ${days.length}`} · ${(Math.round(total * 10) / 10).toLocaleString('ru-RU')} ч${n > 1 ? ` каждому, сотрудников: ${n}` : ''}${single ? '' : '. Выходные пропускаются.'}${short.length ? ` Сокращённых дней: ${short.length}, часы в них уменьшены.` : ''}${mark ? `. ${mark}` : ''}`;
+          const single = from === to, vac = vacation(), days = single ? [from] : listDays({ from, to }).filter(d => vac || !isOff(d)), short = single || !counting() ? [] : days.filter(cut), n = OB.readPicker(el, 'ts-users')?.length || 0;
+          const total = days.reduce((sum, d) => sum + (vac && !single && isOff(d) ? 0 : single || !counting() ? per : Math.max(0, per - cut(d) / 60)), 0), mark = single ? specialText(special(from)) : '';
+          get('preview').textContent = `${single ? fullDate(from) : `${vac ? 'Календарных' : 'Рабочих'} дней: ${days.length}`} · ${(Math.round(total * 10) / 10).toLocaleString('ru-RU')} ч${n > 1 ? ` каждому, сотрудников: ${n}` : ''}${single ? '' : vac ? '. Выходные входят в отпуск.' : '. Выходные пропускаются.'}${short.length ? ` Сокращённых дней: ${short.length}, часы в них уменьшены.` : ''}${mark ? `. ${mark}` : ''}`;
         };
         // В один день подставляется его норма, в диапазоне — обычная: сокращённые дни уменьшатся сами.
         const auto = () => { const from = get('from').value, to = get('to').value || from; get('hours').value = counting() ? (from && from === to ? norm(from) : conf.hours) : 0; preview(); };
@@ -5012,12 +5246,12 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
   }
 
   function openEntry(root, e) {
-    const u = state.data.users.find(x => x.id === e.user_id), admin = OB.isAdmin(), ro = e.locked ? 'disabled' : '';
+    const u = state.data.users.find(x => x.id === e.user_id), admin = OB.isAdmin(), view = !canEdit(), ro = e.locked ? 'disabled' : '';
     OB.openModal({
       title: u.display_name, sub: `${fullDate(e.date)}, ${WEEK[weekday(e.date) - 1]}`, size: 'md',
       body: `<div class="form-grid"><div class="field"><label>Статус посещения</label>${statusField(e.status_id).replace('<select', `<select ${ro}`)}</div><div class="field"><label>Часов</label><input type="number" class="input" data-ts-hours min="0" max="24" step="0.5" value="${e.minutes / 60}" ${ro}></div>
         <div class="field span-2"><label>Комментарий</label><textarea class="textarea" rows="3" data-ts-comment maxlength="2000" ${ro}>${OB.esc(e.comment)}</textarea></div></div>
-        <div class="muted small mt-12">Добавлено: ${OB.esc(e.created_name)}, ${OB.fmtDateTime(e.created_at)}${e.updated_at !== e.created_at ? `<br>Изменено: ${OB.esc(e.updated_name)}, ${OB.fmtDateTime(e.updated_at)}` : ''}</div>${e.locked ? `<div class="alert alert-info mt-12">${OB.icon('lock', 16)}<div>Прошло больше 24 часов: изменить запись может только администратор.</div></div>` : ''}`,
+        <div class="muted small mt-12">Добавлено: ${OB.esc(e.created_name)}, ${OB.fmtDateTime(e.created_at)}${e.updated_at !== e.created_at ? `<br>Изменено: ${OB.esc(e.updated_name)}, ${OB.fmtDateTime(e.updated_at)}` : ''}</div>${e.locked && !view ? `<div class="alert alert-info mt-12">${OB.icon('lock', 16)}<div>Прошло больше 24 часов: изменить запись может только администратор.</div></div>` : ''}`,
       footer: `${admin ? `<button class="btn btn-danger-soft left" data-ts-delete>${OB.icon('trash', 14)} Удалить</button>` : ''}<button class="btn" data-close-modal>${e.locked ? 'Закрыть' : 'Отмена'}</button>${e.locked ? '' : '<button class="btn btn-primary" data-ts-save>Сохранить</button>'}`,
       onMount(el, close) {
         const get = (k) => el.querySelector(`[data-ts-${k}]`), send = async (method, body, text) => { try { await OB.api(method, '/api/timesheet/entries/' + e.id, body); close(); await reload(root); OB.success(text); } catch (err) { OB.error(err); } };
@@ -5030,7 +5264,7 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
 
   function openSettings(root) {
     const { settings, editor_ids } = state.data, people = OB.state.users.filter(u => u.active && u.role !== 'admin');
-    const row = (s = {}) => `<div class="ts-status-row" data-ts-row="${s.id || ''}"><input type="color" data-k="color" value="${OB.esc(s.color || '#0891b2')}" aria-label="Цвет"><input class="input" data-k="short" maxlength="4" value="${OB.esc(s.short || '')}" placeholder="Я" aria-label="Краткое название"><input class="input" data-k="name" maxlength="60" value="${OB.esc(s.name || '')}" placeholder="Название" aria-label="Название статуса"><label class="checkbox" title="Засчитывать рабочие часы"><input type="checkbox" data-k="counts" ${s.counts || !s.name ? 'checked' : ''}><span>часы</span></label><label class="checkbox" title="Показывать в конце таблицы столбец с числом таких дней"><input type="checkbox" data-k="total" ${s.total ? 'checked' : ''}><span>итог</span></label><button type="button" class="icon-btn" data-ts-drop aria-label="Убрать статус" title="Убрать">${OB.icon('trash', 15)}</button></div>`;
+    const row = (s = {}) => `<div class="ts-status-row" data-ts-row="${s.id || ''}"><input type="color" data-k="color" value="${OB.esc(s.color || '#0891b2')}" aria-label="Цвет"><input class="input" data-k="short" maxlength="4" value="${OB.esc(s.short || '')}" placeholder="Я" aria-label="Краткое название"><input class="input" data-k="name" maxlength="60" value="${OB.esc(s.name || '')}" placeholder="Название" aria-label="Название статуса"><label class="checkbox" title="Засчитывать рабочие часы"><input type="checkbox" data-k="counts" ${s.counts || !s.name ? 'checked' : ''}><span>часы</span></label><label class="checkbox" title="Показывать в конце таблицы столбец с числом таких дней"><input type="checkbox" data-k="total" ${s.total ? 'checked' : ''}><span>итог</span></label><label class="checkbox" title="Учитывать в графике отпусков"><input type="checkbox" data-k="vacation" ${s.vacation ? 'checked' : ''}><span>отпуск</span></label><button type="button" class="icon-btn" data-ts-drop aria-label="Убрать статус" title="Убрать">${OB.icon('trash', 15)}</button></div>`;
     const drop = '<button type="button" class="icon-btn" data-ts-drop aria-label="Убрать" title="Убрать">' + OB.icon('trash', 15) + '</button>';
     const dayRow = (x = {}) => `<div class="ts-day-row" data-ts-row><input type="date" class="input" data-k="date" value="${x.date || ''}" aria-label="Дата"><select class="select" data-k="kind" aria-label="Вид дня">${OB.optionsHTML([{ value: 'off', label: 'Выходной' }, { value: 'short', label: 'Сокращённый' }], x.kind || 'off')}</select>
       <span class="row gap-4 ts-cut ${x.kind === 'short' ? '' : 'hidden'}">на <input type="number" class="input" data-k="h" min="0" max="23" value="${x.kind === 'short' ? Math.floor(x.minutes / 60) : 1}" aria-label="Часов"> ч <input type="number" class="input" data-k="m" min="0" max="59" value="${x.kind === 'short' ? x.minutes % 60 : 0}" aria-label="Минут"> мин</span><input class="input ts-note" data-k="note" maxlength="100" value="${OB.esc(x.note || '')}" placeholder="Например, праздник" aria-label="Пояснение">${drop}</div>`;
@@ -5043,8 +5277,9 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
         <div class="field"><label>Рабочих часов в дне</label><input type="number" class="input" data-ts-hours min="0.5" max="24" step="0.5" value="${settings.hours}"></div><div class="field"><label>Отдел, который показывать сразу</label><select class="select" data-ts-default>${OB.optionsHTML(state.data.departments.map(d => ({ value: d.id, label: d.name })), settings.default_department_id, 'Все отделы')}</select></div>
         <div class="field span-2"><label>Особые дни</label><div data-ts-days-list>${settings.special.map(dayRow).join('')}</div><button type="button" class="btn btn-sm mt-8" data-ts-more-day>${OB.icon('plus', 14)} Добавить дату</button><span class="hint">Выходной пропускается при заполнении периода. В сокращённый день норма у всех меньше на указанное время; уже внесённые записи с полной нормой этого дня пересчитаются.</span></div>
         <div class="field span-2"><label>Кнопки периодов, не больше четырёх</label><div data-ts-periods>${settings.periods.map(periodRow).join('')}</div><button type="button" class="btn btn-sm mt-8" data-ts-more-period>${OB.icon('plus', 14)} Добавить период</button><span class="hint">«Числа месяца» отсчитываются в текущем месяце: пустое «по» означает конец месяца.</span></div>
-        <div class="field span-2"><label>Статусы посещения</label><div data-ts-rows>${statuses().map(row).join('')}</div><button type="button" class="btn btn-sm mt-8" data-ts-more>${OB.icon('plus', 14)} Добавить статус</button><span class="hint">Отметка «часы»: за такие дни засчитываются рабочие часы. Отметка «итог»: в конце таблицы появится столбец с числом таких дней. Убранный статус остаётся в прежних записях.</span></div>
-        <div class="field span-2"><label>Кто ведёт табель, кроме администраторов</label>${OB.pickerHTML('ts-editors', OB.userItems(people), editor_ids || [], { empty: 'Только администраторы' })}</div></div>`,
+        <div class="field span-2"><label>Статусы посещения</label><div data-ts-rows>${statuses().map(row).join('')}</div><button type="button" class="btn btn-sm mt-8" data-ts-more>${OB.icon('plus', 14)} Добавить статус</button><span class="hint">Отметка «часы»: за такие дни засчитываются рабочие часы. Отметка «итог»: в конце таблицы появится столбец с числом таких дней. Отметка «отпуск»: дни попадают в график отпусков и считаются календарными. Убранный статус остаётся в прежних записях.</span></div>
+        <div class="field span-2"><label>Кто ведёт табель, кроме администраторов</label>${OB.pickerHTML('ts-editors', OB.userItems(people), editor_ids || [], { empty: 'Только администраторы' })}</div>
+        <div class="field span-2"><label>Кто может смотреть табель без права правки</label><label class="checkbox mb-8"><input type="checkbox" data-ts-view-all ${state.data.view_all ? 'checked' : ''}><span>Все сотрудники</span></label><div data-ts-viewers class="${state.data.view_all ? 'hidden' : ''}">${OB.pickerHTML('ts-viewers', OB.userItems(people), state.data.viewer_ids || [], { empty: 'Никто' })}</div><span class="hint">Они видят записи всех сотрудников с комментариями, график отпусков и могут сохранить их в файл. Журнал правок им не показывается.</span></div></div>`,
       footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-ts-save>Сохранить</button>',
       onMount(el, close) {
         const rows = el.querySelector('[data-ts-rows]'); el.querySelector('[data-ts-more]').onclick = () => { rows.insertAdjacentHTML('beforeend', row()); rows.lastElementChild.querySelector('[data-k="short"]').focus(); };
@@ -5055,20 +5290,73 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
         morePeriod.onclick = () => { periods.insertAdjacentHTML('beforeend', periodRow()); periods.lastElementChild.querySelector('input').focus(); limit(); };
         const toggle = (e, sel, value) => { if (e.target.dataset.k === 'kind') e.target.closest('[data-ts-row]').querySelector(sel).classList.toggle('hidden', e.target.value !== value); };
         dayList.onchange = (e) => toggle(e, '.ts-cut', 'short'); periods.onchange = (e) => { toggle(e, '.ts-rel', 'rel'); toggle(e, '.ts-abs', 'abs'); };
+        el.querySelector('[data-ts-view-all]').onchange = (e) => el.querySelector('[data-ts-viewers]').classList.toggle('hidden', e.target.checked);
         el.querySelector('[data-ts-save]').onclick = async () => {
-          const list = [...rows.children].map(r => { const k = (n) => r.querySelector(`[data-k="${n}"]`); return { id: Number(r.dataset.tsRow) || null, name: k('name').value.trim(), short: k('short').value.trim(), color: k('color').value, counts: k('counts').checked, total: k('total').checked }; });
+          const list = [...rows.children].map(r => { const k = (n) => r.querySelector(`[data-k="${n}"]`); return { id: Number(r.dataset.tsRow) || null, name: k('name').value.trim(), short: k('short').value.trim(), color: k('color').value, counts: k('counts').checked, total: k('total').checked, vacation: k('vacation').checked }; });
           const read = (list, make) => [...list.children].map(r => make((n) => r.querySelector(`[data-k="${n}"]`).value));
           const extra = {
             default_department_id: Number(el.querySelector('[data-ts-default]').value) || null,
             special: read(dayList, k => ({ date: k('date'), kind: k('kind'), minutes: Number(k('h')) * 60 + Number(k('m')), note: k('note').trim() })),
             periods: read(periods, k => (k('kind') === 'abs' ? { name: k('name').trim(), kind: 'abs', from: k('from'), to: k('to') } : { name: k('name').trim(), kind: 'rel', from_day: Number(k('from_day')), to_day: Number(k('to_day')) || null })),
           };
-          try { await OB.api('PUT', '/api/timesheet/settings', { work_days: [...el.querySelectorAll('[data-ts-day]:checked')].map(i => Number(i.value)), hours: el.querySelector('[data-ts-hours]').value, statuses: list, editor_ids: OB.readPicker(el, 'ts-editors'), ...extra }); if (extra.default_department_id !== settings.default_department_id) state.dept = null; close(); await reload(root); OB.success('Настройки сохранены'); } catch (e) { OB.error(e); }
+          try { await OB.api('PUT', '/api/timesheet/settings', { work_days: [...el.querySelectorAll('[data-ts-day]:checked')].map(i => Number(i.value)), hours: el.querySelector('[data-ts-hours]').value, statuses: list, editor_ids: OB.readPicker(el, 'ts-editors'), viewer_ids: OB.readPicker(el, 'ts-viewers'), view_all: el.querySelector('[data-ts-view-all]').checked, ...extra }); if (extra.default_department_id !== settings.default_department_id) state.dept = null; close(); await reload(root); OB.success('Настройки сохранены'); } catch (e) { OB.error(e); }
         };
       },
     });
   }
   OB.views.timesheet = { render };
+})();
+
+</script>
+  <script>
+/* /js/views/vacations.js */
+// График отпусков на год: таблица или календарь. Открывается из табеля.
+(function () {
+  'use strict';
+  const OB = window.Orbita;
+  const fmt = (d) => d.split('-').reverse().join('.');
+  let seq = 0;
+
+  /** state — состояние табеля: отдел у них общий. state.vacations = { year, mode, data }. */
+  OB.renderVacations = function (root, state, { back, openRange }) {
+    const view = state.vacations, again = () => { if (state.vacations === view && root.isConnected) OB.renderVacations(root, state, { back, openRange }); };
+    async function load() {
+      const n = ++seq, year = view.year, version = OB.state.version;
+      try { const data = await OB.api('GET', '/api/timesheet/vacations?year=' + year); if (n !== seq) return; Object.assign(view, { data, version }); again(); } catch (e) { if (n === seq) OB.error(e); }
+    }
+    if (!view.data || view.data.year !== view.year || view.version !== OB.state.version) load();
+    if (!view.data) { root.innerHTML = '<div data-vacations class="muted">Загрузка…</div>'; return; }
+    const { data } = view, dept = data.departments.find(d => String(d.id) === state.dept), people = data.users.filter(u => !dept || u.department_ids.includes(dept.id)), ready = data.year === view.year;
+    const nameOf = (id) => data.users.find(u => u.id === id)?.full_name, heads = (d) => d.head_ids.map(nameOf).filter(Boolean).join(', ');
+    const model = { year: data.year, users: people, color: data.statuses[0]?.color, dept: dept ? dept.name : 'все отделы', heads: (dept ? heads(dept) : data.departments.filter(d => d.head_ids.length).map(d => `${d.name} — ${heads(d)}`).join('; ')) || '—' };
+    const table = OB.vacationTable(model), cell = (x) => (x && x.date ? fmt(x.date) : OB.esc(x));
+    const body = view.mode === 'table'
+      ? `<div class="table-wrap"><div class="table-scroll"><table class="data-table vac-table"><thead><tr>${table.head.map(h => `<th>${OB.esc(h)}</th>`).join('')}</tr></thead><tbody>${table.rows.map((r, i) => `<tr data-vac-row="${people[i].id}">${r.map(x => `<td>${cell(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`
+      : `<div class="card timesheet-scroll"><table class="timesheet by-year"><thead><tr><th>ФИО сотрудника</th><th class="total">Дней</th><th class="ts-year">${OB.yearMonths(data.year).map(m => `<button type="button" tabindex="-1" style="left:${m.left}%;width:${m.width}%">${OB.MONTHS[m.month - 1].slice(0, 3)}</button>`).join('')}</th></tr></thead><tbody>
+        ${people.map(u => `<tr data-vac-row="${u.id}"><th>${OB.esc(u.full_name)}</th><td class="total">${u.total || '—'}</td><td class="ts-year">${OB.yearTrack(data.year, u.segments.map(s => ({ from: s.from, to: s.to, color: model.color, label: s.days, title: `${fmt(s.from)} — ${fmt(s.to)}, дней: ${s.days}` })), u.full_name)}</td></tr>`).join('')}</tbody></table></div>`;
+    root.innerHTML = `<div data-vacations><div class="page-head"><div><button class="link-btn small mb-8" data-vac-back>${OB.icon('chevronLeft', 13)} К табелю</button><h1>График отпусков</h1><div class="desc">Строится по дням табеля со статусами отпуска${data.statuses.length ? `: ${data.statuses.map(s => OB.esc(s.name)).join(', ')}` : ''}.</div></div>
+        <div class="page-actions">${OB.isAdmin() && dept ? `<button class="btn" data-vac-heads>${OB.icon('users', 15)} Руководители</button>` : ''}<button class="btn" data-vac-file="xlsx">${OB.icon('download', 15)} Excel</button><button class="btn" data-vac-file="pdf">${OB.icon('download', 15)} PDF</button></div></div>
+      <div class="filter-bar"><div class="row gap-4"><button class="btn btn-sm" data-vac-shift="-1" aria-label="Предыдущий год">${OB.icon('chevronLeft', 15)}</button><b class="timesheet-month" data-vac-year>${view.year} год</b><button class="btn btn-sm" data-vac-shift="1" aria-label="Следующий год">${OB.icon('chevronRight', 15)}</button></div>
+        <div class="segmented">${[['table', 'Таблица'], ['calendar', 'Календарь']].map(([k, label]) => `<button data-vac-mode="${k}" class="${view.mode === k ? 'active' : ''}">${label}</button>`).join('')}</div>
+        <select class="select" data-ts-dept aria-label="Отдел">${OB.optionsHTML(data.departments.map(d => ({ value: d.id, label: d.name })), state.dept, 'Все отделы')}</select></div>
+      ${data.statuses.length ? '' : `<div class="alert alert-info mb-12">${OB.icon('info', 16)}<div>Нет статуса отпуска. Администратор отмечает его в настройках табеля галочкой «отпуск».</div></div>`}
+      <div class="vac-head" data-vac-head><h2>График отпусков на ${data.year} год</h2><div>Отдел: ${OB.esc(model.dept)}</div><div>Руководители: ${OB.esc(model.heads)}</div></div>
+      <div ${ready ? '' : 'style="opacity:.5"'}>${people.length ? body : OB.emptyState('users', 'В отделе нет сотрудников', 'Выберите другой отдел.')}</div></div>`;
+    const on = (sel, fn) => root.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+    on('[data-vac-back]', back); on('[data-vac-shift]', (b) => { const y = view.year + Number(b.dataset.vacShift); if (y < 1900 || y > 2199) return; view.year = y; again(); }); on('[data-vac-mode]', (b) => { view.mode = b.dataset.vacMode; again(); });
+    root.querySelector('[data-ts-dept]').onchange = (e) => { state.dept = e.target.value; again(); };
+    root.querySelectorAll('.ts-seg').forEach(s => { s.style.cursor = 'pointer'; s.onclick = () => openRange(root, s.dataset.seg); });
+    on('[data-vac-file]', async (b) => {
+      if (!ready) return; const kind = b.dataset.vacFile; b.disabled = true;
+      try { OB.download(`График отпусков ${data.year}${dept ? ' — ' + dept.name : ''}.${kind}`, kind === 'pdf' ? await OB.vacationsPdf(model, view.mode) : OB.vacationsXlsx(model, view.mode)); } catch (e) { OB.error(e); } b.disabled = false;
+    });
+    on('[data-vac-heads]', () => OB.openModal({
+      title: 'Руководители отдела', sub: dept.name, size: 'sm',
+      body: `<div class="field"><label>Кого указывать в графике</label>${OB.pickerHTML('vac-heads', data.users.filter(u => u.active).map(u => ({ value: u.id, label: u.full_name, html: `${OB.avatar(u, 'sm')}<span>${OB.esc(u.full_name)}</span>` })), dept.head_ids, { empty: 'Сотрудники отдела с ролью «Руководитель»' })}</div>`,
+      footer: '<button class="btn" data-close-modal>Отмена</button><button class="btn btn-primary" data-vac-save>Сохранить</button>',
+      onMount(el, close) { el.querySelector('[data-vac-save]').onclick = async () => { try { await OB.api('PUT', '/api/timesheet/heads', { department_id: dept.id, user_ids: OB.readPicker(el, 'vac-heads') || [] }); close(); view.data = null; again(); OB.success('Руководители сохранены'); } catch (e) { OB.error(e); } }; },
+    }));
+  };
 })();
 
 </script>
@@ -5507,7 +5795,7 @@ button.poll-option { border: 1px solid var(--line-2); border-radius: 9px; backgr
     const totpCard = `<div class="card card-pad" data-totp-card><div class="section-title mb-8">${OB.icon('shield', 16)} Двухфакторная защита</div><div class="kv"><span class="k">Включена у пользователей</span><span class="v">${s.totp.enabled}</span></div>
       <div class="muted small mt-8">Включить её себе может каждый: «Профиль» внизу меню слева. Выключает администратор: «Пользователи → Изменить».</div>
       <div class="field mt-12"><label>Обязательна для</label><div class="row gap-12 wrap">${ROLES.map(([k, l]) => `<label class="checkbox"><input type="checkbox" data-totp-role value="${k}" ${s.totp.required.includes(k) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div><span class="hint">Пока такой пользователь не включит защиту, «Орбита» для него закрыта.</span></div><button class="btn btn-sm mt-8" data-totp-save>Сохранить</button></div>`;
-    const wikiCard = `<div class="card card-pad" data-wiki-card><div class="section-title mb-8">${OB.icon('notes', 16)} Вики организации</div><div class="field"><label>Адрес Corp Wiki</label><div class="row gap-8"><input class="input" data-wiki-url value="${OB.esc(s.wikiUrl)}" placeholder="https://wiki.zavod.local"><button class="btn btn-sm" data-wiki-save>Сохранить</button></div></div>
+    const wikiCard = `<div class="card card-pad" data-wiki-card><div class="section-title mb-8">${OB.icon('notes', 16)} Вики организации</div><div class="field"><label>Адрес Corp Wiki</label><div class="row gap-8"><input class="input" data-wiki-url value="${OB.esc(s.wikiUrl)}" placeholder="https://wiki.zavod.local"><button class="btn btn-sm" data-wiki-save>Сохранить</button></div><span class="hint">Статьи открываются в одном окне вики. Если каждая открывается в новом, вики изолирует свои окна: заголовок Cross-Origin-Opener-Policy на её сервере должен быть unsafe-none.</span></div>
       <div class="muted small mt-8">После этого в комментариях, обсуждениях и описаниях появится кнопка «Вики», ссылки на статьи будут заметны, а вместо адреса можно написать <b>вики:12</b>. Права на статьи проверяет сама вики.</div></div>`;
     body.innerHTML = `<div class="sys-grid">
       ${tlsCard}${totpCard}${wikiCard}

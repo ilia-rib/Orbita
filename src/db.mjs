@@ -342,6 +342,14 @@ const MIGRATIONS = [
    CREATE INDEX idx_timesheet_log_dates ON timesheet_log(date_from, date_to);
    INSERT INTO timesheet_log (created_at,actor_name,admin_name,action,details)
      SELECT created_at, COALESCE(user_name,''), COALESCE(acting_admin_name,''), replace(action,'timesheet_',''), COALESCE(details,'') FROM audit_log WHERE entity='timesheet' ORDER BY id;`,
+  // 1.8.0: отпуска в табеле и просмотр табеля без права правки.
+  `ALTER TABLE timesheet_editors ADD COLUMN can_edit INTEGER NOT NULL DEFAULT 1;
+   ALTER TABLE timesheet_statuses ADD COLUMN vacation INTEGER NOT NULL DEFAULT 0;
+   UPDATE timesheet_statuses SET vacation=1 WHERE archived=0 AND name LIKE '%тпуск%'
+     AND name NOT LIKE '%без %' AND name NOT LIKE '%свой%' AND name NOT LIKE '%уход%' AND name NOT LIKE '%екрет%' AND name NOT LIKE '%чебн%';
+   INSERT INTO timesheet_statuses (name,short,color,counts,position,vacation)
+     SELECT 'Отпуск', CASE WHEN EXISTS (SELECT 1 FROM timesheet_statuses WHERE short IN ('О','о') AND archived=0) THEN 'Отп' ELSE 'О' END, '#0891b2', 0, (SELECT COALESCE(MAX(position),0)+1 FROM timesheet_statuses), 1
+     WHERE NOT EXISTS (SELECT 1 FROM timesheet_statuses WHERE vacation=1);`,
 ];
 export const SCHEMA_VERSION = MIGRATIONS.length;
 

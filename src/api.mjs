@@ -20,7 +20,7 @@ import { checkParent } from './links.mjs';
 import { mentionedIds, readImages, MAX_IMAGES_BODY } from './mentions.mjs';
 import { topicsState } from './topics.mjs';
 import { createTwoFactor, totpPending, totpRequired } from './twofactor.mjs';
-import { canTimesheet } from './timesheet.mjs';
+import { timesheetAccess } from './timesheet.mjs';
 import { applyTemplate, canControl, controlRule, controllersOf, defaultControllers, isLeader, notify, notifyOn, notifyStatus, reviewStatus, saveControllers } from './workflow.mjs';
 
 const USER_ROLES = ['admin', 'manager', 'member', 'reader'];
@@ -424,7 +424,7 @@ export function buildState(db, user, { fullHistory = false } = {}) {
   return {
     version,
     server: { name: APP_NAME, version: VERSION, now: nowISO(), offline: true },
-    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(user), is_leader: isLeader(db, user), can_timesheet: canTimesheet(db, user), guard: sessionGuard(db, user), totp: !!user.totp_enabled, totp_required: totpRequired(db, user.role), prefs: parseJson(user.prefs, {}) },
+    me: { ...publicUser(user), impersonated_by: user.impersonated_by || null, can_create_projects: canCreateProjects(user), is_leader: isLeader(db, user), can_timesheet: !!timesheetAccess(db, user), guard: sessionGuard(db, user), totp: !!user.totp_enabled, totp_required: totpRequired(db, user.role), prefs: parseJson(user.prefs, {}) },
     wiki_url: getMeta(db, 'wiki_url', ''),
     users, departments, department_members: departmentMembers,
     projects, project_members: projectMembers, statuses, fields, tasks, comments, history,

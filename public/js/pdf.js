@@ -2,9 +2,11 @@
 (function () {
   'use strict';
   const OB = window.Orbita;
-  const W = 794, H = 1123, M = 56, SCALE = 2, FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  const SCALE = 2, FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
-  OB.pdfWriter = function () {
+  /** landscape — альбомные страницы с узкими полями, для таблиц. */
+  OB.pdfWriter = function ({ landscape = false } = {}) {
+    const [W, H, M] = landscape ? [1123, 794, 38] : [794, 1123, 56];
     const pages = []; let g = null, y = 0, busy = Promise.resolve();
     const font = (o) => { g.font = `${o.bold ? 700 : 400} ${o.size}px ${FONT}`; g.fillStyle = o.color || '#101828'; };
     function finish() {
@@ -40,7 +42,13 @@
       },
       line(gap = 12) { room(gap * 2); y += gap; g.fillStyle = '#d5dbe8'; g.fillRect(M, y, W - 2 * M, 1); y += gap; },
       space(h) { y += h; },
-      keep(h) { room(h); },
+      /** Место для блока высотой h. Возвращает true, если для него началась новая страница. */
+      keep(h) { const before = pages.length, had = !!g; room(h); return !had || pages.length !== before; },
+      page() { start(); },
+      width: W - 2 * M,
+      /** Блок высотой h, который рисует fn(холст, левый край, верх). */
+      block(h, fn) { room(h); g.save(); fn(g, M, y); g.restore(); y += h; },
+      font: FONT,
       async image(url, { indent = 0, max = 300 } = {}) {
         const img = new Image(); await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('Не удалось открыть изображение')); img.src = url; });
         const k = Math.min(1, (W - 2 * M - indent) / img.naturalWidth, max / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
